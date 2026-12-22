@@ -5,7 +5,8 @@
 #include <Helpers/include/MeHelpers.h>
 #include <FreeTypeWrap.h>
 #include <Me/include/MeGlobals.h>
-#include <iostream>
+#include <algorithm>
+#include <vector>
 
 namespace TryAlgebraCore
 {
@@ -65,8 +66,7 @@ namespace TryAlgebraCore
 		{
 			from.pos -= str.size();
 		}
-		adjustLineFrom();
-		markDirty(DirtyState::Text | DirtyState::Selection);
+		goToCaret();
 		m_history.clearRedo();
 	}
 
@@ -137,8 +137,7 @@ namespace TryAlgebraCore
 			}
 		}
 		m_selection_end = m_selection_start;
-		adjustLineFrom();
-		markDirty(DirtyState::Text | DirtyState::Selection);
+		goToCaret();
 		m_history.recordDeletion(oldPath, m_selection_start, std::move(deletedStr));
 		m_history.clearRedo();
 	}
@@ -170,17 +169,13 @@ namespace TryAlgebraCore
 			}
 		}
 		m_selection_end = m_selection_start;
-		adjustLineFrom();
-		markDirty(DirtyState::Text | DirtyState::Selection);
+		goToCaret();
 		m_history.recordDeletion(oldPath, m_selection_start, std::move(deletedStr));
 		m_history.clearRedo();
 	}
 
 	void MathDocument::step(StepDir dir, bool with_selection)
 	{
-		int oldLineFrom = m_lineFrom;
-		int oldLineTo = m_line_to;
-
 		if (m_container->getChildren().empty())
 		{
 			//document is empty
@@ -196,7 +191,8 @@ namespace TryAlgebraCore
 			return;
 		}
 
-		if (!isLineCalculated(line_num.value()))
+		const bool outsideLayout = !isLineCalculated(line_num.value());
+		if (outsideLayout)
 		{
 			calcLinesAboveBelow(line_num.value());
 		}
@@ -208,10 +204,13 @@ namespace TryAlgebraCore
 		}
 		line_num = m_textBuffer.getLineNumber(MeHelpers::getPosOrFrom(m_selection_end.front()));
 
-		if (line_num < oldLineFrom || line_num >= oldLineTo - 1)
+		const auto caret = MeHelpers::getCaretData(m_container.get(), m_selection_end);
+		if (outsideLayout || line_num < m_lineFrom || line_num >= m_line_to
+			|| caret.Pos.y + caret.Size.y > m_docSize.y)
 		{
-			m_lineFrom = std::max<int>(line_num.value() - (oldLineTo - oldLineFrom) / 2, 0);
-			markDirty(DirtyState::Text);
+			m_revealCaretLine = line_num;
+			markDirty();
+			return;
 		}
 		markDirty(DirtyState::Selection);
 	}
@@ -255,11 +254,9 @@ namespace TryAlgebraCore
 
 	void MathDocument::setCaretPos(int posInText)
 	{
-		int lineFrom = m_lineFrom;
 		calcLinesAboveBelow(m_textBuffer.getLineNumber(posInText).value());
 		m_selection_start = m_selection_end = MeHelpers::textPosToMePath(m_container.get(), posInText).value();
-		m_lineFrom = lineFrom;
-		markDirty();
+		goToCaret();
 	}
 
 	void MathDocument::copy()
@@ -277,8 +274,7 @@ namespace TryAlgebraCore
 			auto oldPath = m_selection_start;
 			std::wstring deletedStr = deleteSelected();
 			m_selection_end = m_selection_start;
-			adjustLineFrom();
-			markDirty(DirtyState::Text | DirtyState::Selection);
+			goToCaret();
 			m_history.recordDeletion(oldPath, m_selection_start, std::move(deletedStr));
 			m_history.clearRedo();
 		}
@@ -289,14 +285,85 @@ namespace TryAlgebraCore
 		type(m_copiedText);
 	}
 
+	void MathDocument::layoutLines(int lineCount)
+	{
+		const int caretLine = std::clamp(m_revealCaretLine.value_or(m_lineFrom), 0, lineCount - 1);
+		m_revealCaretLine.reset();
+		m_lineFrom = std::min(m_lineFrom, caretLine);
+
+		for (;;)
+		{
+			m_container = MyRTTI::MakeTypedUnique<MeContainer>();
+			MeParser parser(m_textBuffer, std::max(0, m_lineFrom - 1));
+			// Keep a line on either side of the viewport for arrow-key navigation.
+			if (m_lineFrom > 0 && parser.parseLine(m_container.get()))
+			{
+				m_container->calcLine(&m_visual_toolkit);
+			}
+			const float top = m_container->getSize().y;
+			std::vector<float> lineBottoms;
+			m_line_to = m_lineFrom;
+			while (m_line_to < lineCount)
+			{
+				++m_line_to;
+				if (!parser.parseLine(m_container.get()))
+				{
+					// The empty line after a trailing newline has no elements.
+					m_container->addEmptyLine();
+					break;
+				}
+				m_container->calcLine(&m_visual_toolkit);
+				lineBottoms.push_back(m_container->getSize().y - top);
+				if (lineBottoms.back() > m_docSize.y)
+				{
+					if (parser.parseLine(m_container.get()))
+					{
+						m_container->calcLine(&m_visual_toolkit);
+					}
+					break;
+				}
+			}
+
+			if (caretLine >= m_line_to)
+			{
+				// For a long paste, skip directly to the last screen of lines.
+				m_lineFrom = caretLine - linesCount() + 1;
+				continue;
+			}
+
+			m_container->setPos({ 10, -top });
+			m_container->calculatePos();
+			m_container->setSizeX(std::max(m_docSize.x, m_container->getSize().x));
+			m_container->setSizeY(std::max(m_docSize.y + top, m_container->getSize().y));
+
+			if (caretLine == m_lineFrom)
+			{
+				break;
+			}
+
+			// Drop only the leading lines needed to bring the caret into view.
+			const auto caret = MeHelpers::getCaretData(m_container.get(), m_selection_end);
+			const float overflow = caret.Pos.y + caret.Size.y - m_docSize.y;
+			if (overflow <= 0)
+			{
+				break;
+			}
+			for (float bottom : lineBottoms)
+			{
+				++m_lineFrom;
+				if (bottom >= overflow || m_lineFrom == caretLine)
+				{
+					break;
+				}
+			}
+		}
+	}
+
 	void MathDocument::draw()
 	{
 		std::lock_guard<std::mutex> guard(m_visual_toolkit.mdocState->mtx());
+		const int lineCount = static_cast<int>(m_textBuffer.getLinesCount());
 
-		if (hasFlag(getDirtyState(), DirtyState::Text))
-		{
-			m_visual_toolkit.mdocState->at(1).clear();
-		}
 		if (hasFlag(getDirtyState(), DirtyState::Selection))
 		{
 			m_visual_toolkit.mdocState->at(0).clear();
@@ -307,51 +374,10 @@ namespace TryAlgebraCore
 			m_visual_toolkit.mdocState->at(0).addRectangle(background);
 		}
 
-
 		if (hasFlag(getDirtyState(), DirtyState::Text))
 		{
-			float line_before_h = 0;
-			float cont_visible_y = 0;
-			m_container = MyRTTI::MakeTypedUnique<MeContainer>();
-			m_container->setScalingFactor(1);
-			if (m_lineFrom > 0)
-			{
-				//calculate one line above
-				MeParser parser(m_textBuffer, std::max(0, m_lineFrom - 1));
-				parser.parseLine(m_container.get());
-				m_container->calcLine(&m_visual_toolkit);
-				line_before_h = m_container->getSize().y;
-			}
-			MeParser parser(m_textBuffer, std::max(0, m_lineFrom));
-			m_line_to = m_lineFrom;
-			while (true)
-			{
-				++m_line_to;
-				if (!parser.parseLine(m_container.get()))
-				{
-					//end of document
-					break;
-				}
-				m_container->calcLine(&m_visual_toolkit);
-				cont_visible_y = m_container->getSize().y - line_before_h;
-				if (cont_visible_y > m_docSize.y)
-				{
-					//exceeded document size
-					//calculate one more line
-					if (parser.parseLine(m_container.get()))
-					{
-						m_container->calcLine(&m_visual_toolkit);
-					}
-					break;
-				}
-			}
-
-			m_container->setPosY(-line_before_h - m_snap_to_end * (cont_visible_y - m_docSize.y));
-			m_container->setPosX(10);
-			m_container->calculatePos();
-			m_container->setSizeX(std::max(m_docSize.x, m_container->getSize().x));
-			m_container->setSizeY(std::max(m_docSize.y, m_container->getSize().y));
-			restoreCaretPos(m_container.get());
+			m_visual_toolkit.mdocState->at(1).clear();
+			layoutLines(lineCount);
 			m_container->draw(&m_visual_toolkit);
 		}
 		if (hasFlag(getDirtyState(), DirtyState::Selection))
@@ -372,7 +398,7 @@ namespace TryAlgebraCore
 		}
 
 		clearDirty();
-		scrollDataChanged(m_lineFrom, textBuffer().getLinesCount(), linesCount());
+		scrollDataChanged(m_lineFrom, lineCount, linesCount());
 	}
 
 	bool MathDocument::restoreCaretPos(MeBase* me)
@@ -387,7 +413,7 @@ namespace TryAlgebraCore
 		m_lineFrom = std::clamp<int>(m_lineFrom, 0, m_textBuffer.getLinesCount() - 1);
 		if (m_lineFrom != oldLine)
 		{
-			m_snap_to_end = false;
+			m_revealCaretLine.reset();
 			markDirty(DirtyState::Selection | DirtyState::Text);
 		}
 	}
@@ -401,7 +427,7 @@ namespace TryAlgebraCore
 			return;
 		}
 		m_lineFrom = line;
-		m_snap_to_end = false;
+		m_revealCaretLine.reset();
 		markDirty(DirtyState::Selection | DirtyState::Text);
 	}
 
@@ -453,13 +479,8 @@ namespace TryAlgebraCore
 
 	void MathDocument::goToCaret()
 	{
-		int from = std::get<LeafPos>(m_selection_end.back()).pos;
-		uint64_t line = m_textBuffer.getLineNumber(from).value();
-		if (line < m_lineFrom || line >= m_line_to)
-		{
-			m_lineFrom = line;
-		}
-		markDirty(DirtyState::Selection | DirtyState::Text);
+		m_revealCaretLine = m_textBuffer.getLineNumber(MeHelpers::getPosOrFrom(m_selection_end.front()));
+		markDirty();
 	}
 
 	glm::vec2 MathDocument::caretPos() const
@@ -491,7 +512,6 @@ namespace TryAlgebraCore
 				m_selecting = false;
 				int from = std::get<LeafPos>(action.pos.back()).pos;
 				m_textBuffer.insert(action.string, from);
-				markDirty(DirtyState::Selection | DirtyState::Text);
 				m_history.recordInsertion(action.posInv, action.pos, action.string.size());
 			}
 			else if constexpr (std::is_same_v<T, InvertInsert>) {
@@ -501,7 +521,6 @@ namespace TryAlgebraCore
 				int from = std::get<LeafPos>(action.pos.back()).pos;
 				std::wstring deletedStr = m_textBuffer.getSubstring(from, from + action.size);
 				m_textBuffer.del(from, from + action.size);
-				markDirty(DirtyState::Selection | DirtyState::Text);
 				m_history.recordDeletion(action.posInv, action.pos, deletedStr);
 			}
 			else if constexpr (std::is_same_v<T, InvertReplace>) {
@@ -513,7 +532,6 @@ namespace TryAlgebraCore
 				std::wstring deletedStr = m_textBuffer.getSubstring(from, from + action.insertSize);
 				m_textBuffer.del(from, from + action.insertSize);
 				m_textBuffer.insert(action.deletedStr, from);
-				markDirty(DirtyState::Selection | DirtyState::Text);
 				m_history.recordReplace(action.posInv, action.pos, action.deletedStr.size(), deletedStr);
 			}
 			}, actionOpt.value());
@@ -521,6 +539,7 @@ namespace TryAlgebraCore
 		{
 			m_history.setUndoMode(true);
 		}
+		goToCaret();
 	}
 
 	void MathDocument::markDirty(DirtyState flags)
@@ -551,37 +570,21 @@ namespace TryAlgebraCore
 		return m_selection_end != m_selection_start;
 	}
 
-	void MathDocument::adjustLineFrom()
-	{
-		std::optional<uint64_t> line_num = m_textBuffer.getLineNumber(std::get<LeafPos>(m_selection_end.back()).pos);
-		if (line_num.has_value())
-		{
-			if (line_num >= m_line_to || line_num < m_lineFrom)
-			{
-				m_lineFrom = line_num.value();
-			}
-		}
-
-	}
-
 	void MathDocument::calcLinesAboveBelow(int center_line)
 	{
-		// estimate from-to lines
-		m_lineFrom = std::max(0, center_line - 1);
+		const int firstLine = std::max(0, center_line - 1);
 		size_t to = std::min<size_t>(m_textBuffer.getLinesCount(), center_line + 2);
 
 		//clear container
 		m_container = MyRTTI::MakeTypedUnique<MeContainer>();
-		MeParser parser(m_textBuffer, m_lineFrom);
+		MeParser parser(m_textBuffer, firstLine);
 
 		//parse and calculate from-to lines
-		for (size_t i = m_lineFrom; i < to; ++i)
+		for (size_t i = firstLine; i < to && parser.parseLine(m_container.get()); ++i)
 		{
-			parser.parseLine(m_container.get());
 			m_container->calcLine(&m_visual_toolkit);
 		}
 		m_container->calculatePos();
-		markDirty(DirtyState::Selection | DirtyState::Text);
 	}
 
 	bool MathDocument::isLineCalculated(int line_num)

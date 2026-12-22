@@ -3,7 +3,7 @@
 #include "Prints.h"
 #include "TestFramework.h"
 //#include "Navigation.h"
-//#include "MathDocumentTest.h"
+#include "MathDocumentTest.h"
 //#include "SelectionTest.h"
 //#include "TextBufferTest.h"
 //#include "ParseTest.h"

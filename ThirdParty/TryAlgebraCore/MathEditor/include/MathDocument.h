@@ -6,6 +6,7 @@
 #include <Helpers/include/EnumFlags.h>
 #include <boost/signals2.hpp>
 #include <MathEditor/include/DocumentHistory.h>
+#include <optional>
 
 namespace TryAlgebraCore
 {
@@ -61,8 +62,8 @@ namespace TryAlgebraCore
 		std::wstring deleteSelected();
 		bool hasSelection();
 		DirtyState getDirtyState() { return m_dirty_states; }
-		void adjustLineFrom();
-		//clears layout and recalculates center_line - 1 -> cneter_line + 2
+		void layoutLines(int lineCount);
+		// Temporary layout for navigation outside the current viewport.
 		void calcLinesAboveBelow(int center_line);
 		bool isLineCalculated(int line_num);
 		void filterInput(std::wstring& str);
@@ -78,7 +79,7 @@ namespace TryAlgebraCore
 		// so there is always room for a step.
 		int m_lineFrom = 0;
 		int m_line_to = 0;
-		bool m_snap_to_end = false;
+		std::optional<int> m_revealCaretLine;
 		VisualToolkit m_visual_toolkit;
 		static inline std::wstring m_copiedText;
 		DocumentHistory m_history;
