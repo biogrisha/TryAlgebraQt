@@ -77,15 +77,23 @@ void FFreeTypeWrap::Shutdown()
 
 FGlyphRenderData FFreeTypeWrap::LoadGlyph(const FGlyphId& GlyphId)
 {
+	if (!Face)
+	{
+		return {};
+	}
 	//convert wchar into glyph index
 	FT_ULong charcode = int(GlyphId.Glyph);
 	auto glyph_index = FT_Get_Char_Index(Face, charcode);
 
 	auto UsedFace = Face;
-	if (glyph_index == 0)
+	if (glyph_index == 0 && FaceFallback)
 	{
 		glyph_index = FT_Get_Char_Index(FaceFallback, charcode);
 		UsedFace = FaceFallback;
+	}
+	if (glyph_index == 0)
+	{
+		return {};
 	}
 	//Setting font size
 	FGlyphRenderData Result;
@@ -96,13 +104,11 @@ FGlyphRenderData FFreeTypeWrap::LoadGlyph(const FGlyphId& GlyphId)
 		DpiX,     /* horizontal device resolution  */
 		DpiY);
 
-
-	//load glyph
-	error = FT_Load_Glyph(
-		UsedFace,          /* handle to face object */
-		glyph_index,   /* glyph index           */
-		0);
-
+	if (error || FT_Load_Glyph(UsedFace, glyph_index, FT_LOAD_NO_BITMAP)
+		|| UsedFace->glyph->format != FT_GLYPH_FORMAT_OUTLINE)
+	{
+		return {};
+	}
 
 	//Decompose outline points into quadratic curves
 	struct FOutlineDecomposeData
@@ -156,7 +162,11 @@ FGlyphRenderData FFreeTypeWrap::LoadGlyph(const FGlyphId& GlyphId)
 
 	funcs.shift = 0;
 	funcs.delta = 0;
-	FT_Outline_Decompose(&UsedFace->glyph->outline, &funcs, &data);
+	if (FT_Outline_Decompose(&UsedFace->glyph->outline, &funcs, &data)
+		|| Result.Outline.size() < 2)
+	{
+		return {};
+	}
 
 	//Remove last curve since it is redundant due to how we decompose curves
 	Result.Outline.pop_back();
@@ -190,18 +200,22 @@ FGlyphRenderData* FFreeTypeWrap::GetGlyphRenderData(const FGlyphId& GlyphId)
 	{
 		return It->second.get();
 	}
-	//if no render data -> make new
-	std::unique_ptr<FGlyphRenderData> RenderData = std::make_unique<FGlyphRenderData>();
-	//Load render data
-	*RenderData = LoadGlyph(GlyphId);
-	//Add to render data cache
-	auto RenderDataEmplaced = GlyphsRenderData.emplace(GlyphId, std::move(RenderData));
-	return RenderDataEmplaced.first->second.get();
+	auto glyph = LoadGlyph(GlyphId);
+	std::unique_ptr<FGlyphRenderData> data;
+	if (!glyph.Outline.empty())
+	{
+		data = std::make_unique<FGlyphRenderData>(std::move(glyph));
+	}
+	return GlyphsRenderData.emplace(GlyphId, std::move(data)).first->second.get();
 }
 
 glm::vec2 FFreeTypeWrap::GetGlyphSize(const FGlyphId& GlyphId)
 {
 	auto RenderData = GetGlyphRenderData(GlyphId);
+	if (!RenderData)
+	{
+		return { 0, 0 };
+	}
 	return { RenderData->metrics.height / 64, RenderData->metrics.height / 64 };
 }
 

@@ -16,16 +16,16 @@ namespace TryAlgebraCore
 		uint32_t font_size = std::max(uint32_t(g_font_def_height * m_scaling_factor), g_min_font_size);
 		m_glyph.GlyphId.Height = font_size;
 		m_glyph.GlyphId.bCompact = true;
-		auto render_data = visual_toolkit->ft->GetGlyphRenderData(m_glyph.GlyphId);
-		if (render_data)
+		m_glyph.RenderData = visual_toolkit->ft->GetGlyphRenderData(m_glyph.GlyphId);
+		const auto reference = MeHelpers::getReferenceLetterMetrics(visual_toolkit, m_scaling_factor);
+		if (m_glyph.RenderData)
 		{
-			auto& metrics = render_data->metrics;
+			auto& metrics = m_glyph.RenderData->metrics;
 			const float width = metrics.width / 64.f;
 			const float outline_height = metrics.height / 64.f;
 			const float bearing_y = metrics.horiBearingY / 64.f;
 
 			// Union the glyph and reference vertical ranges relative to the baseline.
-			const auto reference = MeHelpers::getReferenceLetterMetrics(visual_toolkit, m_scaling_factor);
 			const float top = std::max(reference.bearingY, bearing_y);
 			const float bottom = std::min(reference.bearingY - reference.size.y, bearing_y - outline_height);
 
@@ -34,11 +34,17 @@ namespace TryAlgebraCore
 			m_glyph_y_offset = top - bearing_y;
 			m_bearing_y = top;
 		}
+		else
+		{
+			// Keep unsupported characters from existing files selectable and deletable.
+			m_size = reference.size;
+			m_bearing_y = reference.bearingY;
+		}
 	}
 
 	void MeCharacter::draw(VisualToolkit* visual_toolkit)
 	{
-		if (m_ch != L' ')
+		if (m_ch != L' ' && m_glyph.RenderData)
 		{
 			m_glyph.Pos = glm::floor(m_pos + glm::vec2{ 0.f, m_glyph_y_offset });
 			visual_toolkit->mdocState->at(1).addGlyph(m_glyph);

@@ -50,8 +50,16 @@ Item {
             }
             Action {
                 text: qsTr("Save")
+                shortcut: "Ctrl+S"
                 onTriggered: {
                     menuControl.saveDocument()
+                }
+            }
+            Action {
+                text: qsTr("Save All")
+                shortcut: "Ctrl+Shift+S"
+                onTriggered: {
+                    menuControl.saveAllDocuments()
                 }
             }
             Action {

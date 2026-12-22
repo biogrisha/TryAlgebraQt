@@ -18,6 +18,7 @@ public slots:
 	void openDocument(const QUrl& url);
 	void newDocument(const QUrl& url);
 	void saveDocument();
+	void saveAllDocuments();
 	void openBindings() const;
 	void compile() const;
 };

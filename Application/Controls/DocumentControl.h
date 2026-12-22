@@ -70,6 +70,8 @@ signals:
 	void meListRequested(int x, int y);
 	void meActionsRequested(int x, int y);
 private:
+	bool canRenderText(const std::wstring& text) const;
+
 	//Updates the rendering data of the selected elements
 	void updateElements(bool bRect, bool bText, bool bCaret);
 

@@ -6,6 +6,30 @@
 
 namespace MathDocumentTest
 {
+	MYTEST(MissingGlyphsAreSkipped)
+	{
+		TestFramework::TestData tst{ "MathDocument", "Missing and empty glyph outlines" };
+		TestGlobals::ContCalculated fixture(L"");
+		FGlyphId glyph;
+		glyph.Height = g_font_def_height;
+		glyph.Glyph = L' ';
+		MY_EQ(fixture.ft.GetGlyphRenderData(glyph) == nullptr, true);
+		glyph.Glyph = static_cast<wchar_t>(0xFFFF);
+		MY_EQ(fixture.ft.GetGlyphRenderData(glyph) == nullptr, true);
+		MY_EQ(fixture.ft.GetGlyphSize(glyph).x, 0.f);
+
+		MathDocument doc;
+		doc.setVisualToolkit(fixture.vt);
+		doc.setDocSize({ 600, 400 });
+		const std::wstring text{ L'A', glyph.Glyph, L' ', L'?' };
+		doc.setText(text);
+		doc.draw();
+		MY_EQ(doc.getText(), text);
+		const auto& drawn = fixture.md.at(1).text();
+		MY_EQ(drawn.size(), 2u);
+		MY_EQ(drawn.back().GlyphId.Glyph, L'?');
+	}
+
 	MYTEST(EnterKeepsVisibleLinesInPlace)
 	{
 		TestFramework::TestData tst{ "MathDocument", "Enter at the end of the document" };

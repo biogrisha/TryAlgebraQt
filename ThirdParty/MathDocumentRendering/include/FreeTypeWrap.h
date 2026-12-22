@@ -8,7 +8,7 @@
 struct FGlyphRenderData
 {
 	std::vector<FOutlineCurvePoints> Outline;
-	FT_Glyph_Metrics metrics;
+	FT_Glyph_Metrics metrics{};
 	glm::vec2 TextureOffset = glm::vec2{ 0,0 };
 };
 
@@ -27,6 +27,7 @@ public:
 	void Init(float InDpiX, float InDpiY);
 	void Shutdown();
 	FGlyphRenderData LoadGlyph(const FGlyphId& GlyphId);
+	// Returns nullptr when neither font provides a drawable outline.
 	FGlyphRenderData* GetGlyphRenderData(const FGlyphId& GlyphId);
 	glm::vec2 GetGlyphSize(const FGlyphId& GlyphId);
 	uint32_t GetHeightFromFontSize(float Points);

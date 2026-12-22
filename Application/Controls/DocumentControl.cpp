@@ -6,8 +6,8 @@
 #include <AppGlobal.h>
 #include <FilesControl.h>
 #include <Models/DocumentsModel.h>
-#include <iostream>
-#include <MathEditor/include/TreeDisplay.h>
+#include <Me/include/MeGlobals.h>
+#include <mutex>
 
 DocumentControl::DocumentControl()
 {
@@ -23,28 +23,49 @@ void DocumentControl::bindMathDocumentItem(MathDocumentCanvas* mathDocument)
 	QObject::connect(m_docCanvas, &MathDocumentCanvas::onNodeCreated, this, &DocumentControl::canvasReady, Qt::ConnectionType::DirectConnection);
 }
 
+bool DocumentControl::canRenderText(const std::wstring& text) const
+{
+	// The renderer shares the glyph cache. Release the lock before editing triggers a draw.
+	std::lock_guard guard(m_canvasState->mtx());
+	auto* ft = AppGlobal::application->getFreeTypeWrap();
+	FGlyphId glyph;
+	glyph.Height = TryAlgebraCore::g_font_def_height;
+	for (wchar_t ch : text)
+	{
+		if (ch == L' ' || ch == L'\n')
+		{
+			continue;
+		}
+		if (!QChar::isPrint(ch) || ch == QChar::ReplacementCharacter)
+		{
+			return false;
+		}
+		glyph.Glyph = ch;
+		if (!ft->GetGlyphRenderData(glyph))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 void DocumentControl::keyInput(int key, QString text, int modifiers)
 {
-	if (!m_currDoc)
+	if (!m_currDoc || !m_isCanvasReady)
 	{
 		return;
 	}
-	VisualToolkit vt;
-	vt.ft = AppGlobal::application->getFreeTypeWrap();
-	vt.mdocState = m_canvasState;
 
-	bool bShift = Qt::Modifiers(modifiers).testFlag(Qt::Modifier::SHIFT);
-	bool bCtrl = Qt::Modifiers(modifiers).testFlag(Qt::Modifier::CTRL);
-	bool altPressed = Qt::Modifiers(modifiers).testFlag(Qt::Modifier::ALT);
+	auto mods = Qt::KeyboardModifiers::fromInt(modifiers);
+	mods.setFlag(Qt::KeypadModifier, false);
+	if (mods.testFlag(Qt::MetaModifier))
+	{
+		return;
+	}
 
-	if (bCtrl && altPressed)
+	if (mods.testFlag(Qt::ControlModifier) && mods.testFlag(Qt::AltModifier))
 	{
 		auto* kb = AppGlobal::application->applicationModel()->keyBinding();
-		if (!text.isEmpty())
-		{
-			kb->addKey(text.toStdWString()[0]);
-			return;
-		}
 		switch (key) {
 		case Qt::Key_Left:
 			kb->addWord(L"left");
@@ -58,126 +79,120 @@ void DocumentControl::keyInput(int key, QString text, int modifiers)
 		case Qt::Key_Down:
 			kb->addWord(L"down");
 			break;
+		default:
+			if (text.size() == 1 && text.front().isPrint())
+			{
+				kb->addKey(text.front().unicode());
+			}
+			else if (key >= Qt::Key_Space && key <= Qt::Key_AsciiTilde)
+			{
+				kb->addKey(static_cast<wchar_t>(key));
+			}
+			break;
 		}
 		return;
 	}
 
+	if (mods == Qt::ControlModifier)
+	{
+		switch (key) {
+		case Qt::Key_Z:
+			m_currDoc->undo();
+			break;
+		case Qt::Key_Y:
+			m_currDoc->redo();
+			break;
+		case Qt::Key_C:
+			m_currDoc->copy();
+			return;
+		case Qt::Key_X:
+			m_currDoc->cut();
+			break;
+		case Qt::Key_V:
+			m_currDoc->paste();
+			break;
+		case Qt::Key_A:
+			m_currDoc->selectAll();
+			break;
+		default:
+			return;
+		}
+		m_currDoc->draw();
+		updateElements(true, true, true);
+		return;
+	}
+
+	if (mods != Qt::NoModifier && mods != Qt::ShiftModifier)
+	{
+		return;
+	}
+
+	const bool selecting = mods.testFlag(Qt::ShiftModifier);
 	switch (key) {
 	case Qt::Key_Left:
-		m_currDoc->step(TryAlgebraCore::StepDir::left, bShift);
-		m_currDoc->draw();
-		updateElements(true, false, true);
+		m_currDoc->step(TryAlgebraCore::StepDir::left, selecting);
 		break;
 	case Qt::Key_Right:
-		m_currDoc->step(TryAlgebraCore::StepDir::right, bShift);
-		m_currDoc->draw();
-		updateElements(true, false, true);
+		m_currDoc->step(TryAlgebraCore::StepDir::right, selecting);
 		break;
 	case Qt::Key_Up:
-		m_currDoc->step(TryAlgebraCore::StepDir::up, bShift);
-		m_currDoc->draw();
-		updateElements(true, false, true);
+		m_currDoc->step(TryAlgebraCore::StepDir::up, selecting);
 		break;
 	case Qt::Key_Down:
-		m_currDoc->step(TryAlgebraCore::StepDir::down, bShift);
-		m_currDoc->draw();
-		updateElements(true, false, true);
+		m_currDoc->step(TryAlgebraCore::StepDir::down, selecting);
 		break;
 	case Qt::Key_Backspace:
 		m_currDoc->delBackward();
-		m_currDoc->draw();
-		updateElements(true, true, true);
 		break;
 	case Qt::Key_Delete:
 		m_currDoc->delForward();
-		m_currDoc->draw();
-		updateElements(true, true, true);
+		break;
+	case Qt::Key_Return:
+	case Qt::Key_Enter:
+		m_currDoc->type(L"\n");
 		break;
 	case Qt::Key_Backslash:
+	{
 		m_currDoc->goToCaret();
 		m_currDoc->draw();
 		updateElements(true, true, true);
-		auto caretPos = m_currDoc->caretPos();
+		const auto caretPos = m_currDoc->caretPos();
 		emit meListRequested(caretPos.x, caretPos.y);
-		break;
-	case Qt::Key_Z:
-		if (bCtrl)
-		{
-			m_currDoc->undo();
-			m_currDoc->draw();
-			updateElements(true, true, true);
-			break;
-		}
-		[[fallthrough]];
-	case Qt::Key_Y:
-		if (bCtrl)
-		{
-			m_currDoc->redo();
-			m_currDoc->draw();
-			updateElements(true, true, true);
-			break;
-		}
-		[[fallthrough]];
-	case Qt::Key_C:
-		if (bCtrl)
-		{
-			m_currDoc->copy();
-			break;
-		}
-		[[fallthrough]];
-	case Qt::Key_X:
-		if (bCtrl)
-		{
-			m_currDoc->cut();
-			m_currDoc->draw();
-			updateElements(true, true, true);
-			break;
-		}
-		[[fallthrough]];
-	case Qt::Key_V:
-		if (bCtrl)
-		{
-			m_currDoc->paste();
-			m_currDoc->draw();
-			updateElements(true, true, true);
-			break;
-		}
-		[[fallthrough]];
-	case Qt::Key_A:
-		if (bCtrl)
-		{
-			m_currDoc->selectAll();
-			m_currDoc->draw();
-			updateElements(true, true, true);
-			break;
-		}
-		[[fallthrough]];
+		return;
+	}
 	default:
-		if (!text.isEmpty() && text != "\b")
+	{
+		// Backslash starts a math element and must never enter the parser as raw text.
+		if (key >= Qt::Key_Escape || text.size() != 1 || !text.front().isPrint() || text == "\\")
 		{
-			if (text == "\r")
-			{
-				text = "\n";
-			}
-			m_currDoc->type(text.toStdWString());
-			m_currDoc->draw();
-			updateElements(true, true, true);
+			return;
 		}
+		auto input = text.toStdWString();
+		if (!canRenderText(input))
+		{
+			return;
+		}
+		m_currDoc->type(std::move(input));
 		break;
 	}
+	}
+	m_currDoc->draw();
+	updateElements(true, true, true);
 }
 
 void DocumentControl::keyReleased(int key)
 {
-
-	if (key == Qt::Key_Control)
+	if (key != Qt::Key_Control)
 	{
-		if (auto resOpt = AppGlobal::application->applicationModel()->keyBinding()->runCommand())
-		{
-			m_currDoc->applyKeyBinding(std::move(resOpt.value()));
-			m_currDoc->draw();
-			updateElements(true, true, true);
-		}
+		return;
+	}
+
+	auto command = AppGlobal::application->applicationModel()->keyBinding()->runCommand();
+	if (command && m_currDoc && m_isCanvasReady && canRenderText(*command))
+	{
+		m_currDoc->applyKeyBinding(std::move(*command));
+		m_currDoc->draw();
+		updateElements(true, true, true);
 	}
 }
 

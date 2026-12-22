@@ -23,18 +23,20 @@ void TextRendering::initPLine()
 
 void TextRendering::updateText(std::vector<FGlyphData> documentContent)
 {
-	m_hasContent = !documentContent.empty();
-	if (!m_hasContent)
-	{
-		return;
-	}
 	std::map<FGlyphId, FGlyphData> atlasContent;
 	//for each glyph on the page
 	for (auto& glyphData : documentContent)
 	{
 		glyphData.RenderData = m_ft->GetGlyphRenderData(glyphData.GlyphId);
-		//Add unique glyph/size into atlas
-		atlasContent.emplace(glyphData.GlyphId, glyphData);
+		if (glyphData.RenderData)
+		{
+			atlasContent.emplace(glyphData.GlyphId, glyphData);
+		}
+	}
+	m_hasContent = !atlasContent.empty();
+	if (!m_hasContent)
+	{
+		return;
 	}
 	//create instance data and outline array to pass into shader
 	std::vector<FOutlineCurvePoints> outlineData;
@@ -84,6 +86,10 @@ void TextRendering::updateText(std::vector<FGlyphData> documentContent)
 	std::vector<FGlyphSpriteInst> textInstanceData;
 	for (auto& glyphData : documentContent)
 	{
+		if (!glyphData.RenderData)
+		{
+			continue;
+		}
 		auto& metrics = glyphData.RenderData->metrics;
 		auto width = metrics.width / 64;
 		auto height = metrics.height / 64;

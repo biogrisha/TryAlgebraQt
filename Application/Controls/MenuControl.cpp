@@ -19,19 +19,22 @@ MenuControl::MenuControl(QObject* parent)
 
 void MenuControl::saveDocument()
 {
-	DocumentsModel* docModel = AppGlobal::appMod->docModel();
-	auto currDocPath = docModel->curDocPath();
-	if (!currDocPath)
+	auto* currDocInfo = AppGlobal::appMod->docModel()->currDoc();
+	if (!currDocInfo)
 	{
 		return;
 	}
-	auto currDocInfo = docModel->docInfo(currDocPath.value());
-	QFile file(currDocPath.value());
+	QFile file(currDocInfo->filePath());
 	if (file.open(QIODevice::WriteOnly | QIODevice::Text))
 	{
 		QTextStream out(&file);
 		out << currDocInfo->meDoc()->getText();
 	}
+}
+
+void MenuControl::saveAllDocuments()
+{
+	Actions::saveAll();
 }
 
 void MenuControl::openDocument(const QUrl& url)
