@@ -6,6 +6,7 @@
 #include <Me/include/MeParser.h>
 #include <Me/include/MeContainer.h>
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QQuickView>
 #include <QQuickItem>
 #include <QSettings>
@@ -91,6 +92,8 @@ $$Direct
 \fr\{d\,dx\}(\tp\{Real\,x\}\sup\{\tp\{Real\,2\}\})=\tp\{Real\,2\}*\tp\{Real\,x\}
 $$Ground
 \tp\{Real\,0\}+\tp\{Real\,1\}=\tp\{Real\,1\}
+$$Zero factors
+\tp\{Real\,0\}*\tp\{Real\,\vr\uni\{x\}\}=\tp\{Real\,0\}=\tp\{Real\,\vr\uni\{y\}\}*\tp\{Real\,0\}
 $$Literal x
 \tp\{Real\,\vr\uni\{x\}\}+\tp\{Real\,x\}=\tp\{Real\,x\}+\tp\{Real\,\vr\uni\{x\}\}
 )");
@@ -263,8 +266,46 @@ $$Literal x
 	check(!lookup(actions, "Integrals.mdoc", "Constant factor"), "Free variable captured by integral");
 
 	select(LR"(cos(x)\sup\{2\}+sin(x)\sup\{2\})");
-	control.applyFormula(trig("Pythagorean identity"), 2);
+	auto* identity = trig("Pythagorean identity");
+	check(identity->parameters().empty(), "Known angle unexpectedly requires input");
+	control.applyFormula(identity, 2);
 	check(doc->getSelectedText() == L"1", "Failed to commute sum");
+	// Reopen on the constant side. The previous substitution is no longer available.
+	actions.update();
+	identity = trig("Pythagorean identity");
+	check(identity->matchedPart() == 2 && identity->parameters().size() == 1, "Missing reverse identity");
+	check(!control.applyFormula(identity, 1).isEmpty() && doc->getSelectedText() == L"1",
+		"Missing angle changed the document");
+	check(control.applyFormula(identity, 1, {{"u", "a+b"}}).isEmpty() &&
+		doc->getSelectedText() == LR"(sin(a+b)\sup\{2\}+cos(a+b)\sup\{2\})", "Repeated angle substitution");
+	doc->undo();
+	check(doc->getText().ends_with(L"\n1"), "Reverse identity undo failed");
+	select(L"1", L"1 : Real\n2 : Real\nx : Real\nv : Vec 2");
+	identity = trig("Pythagorean identity");
+	check(!control.applyFormula(identity, 1, {{"u", "v"}}).isEmpty() && doc->getSelectedText() == L"1",
+		"Accepted a vector angle");
+	{
+		QQuickView view;
+		openMenu(view);
+		auto* label = findItem(view.rootObject(), "u : Real");
+		auto* name = findItem(view.rootObject(), "Pythagorean identity");
+		check(label && name, "Missing angle input in actions list");
+		auto* editor = label->parentItem()->property("editor").value<QQuickItem*>();
+		check(editor && QMetaObject::invokeMethod(name, "click") && doc->getSelectedText() == L"1",
+			"Empty angle changed selection");
+		check(view.activeFocusItem() == editor, "Empty input did not receive focus");
+		auto key = [&](int code, const QString& text) {
+			QKeyEvent press(QEvent::KeyPress, code, Qt::NoModifier, text);
+			QKeyEvent release(QEvent::KeyRelease, code, Qt::NoModifier, text);
+			QCoreApplication::sendEvent(&view, &press);
+			QCoreApplication::sendEvent(&view, &release);
+		};
+		key(Qt::Key_X, "x");
+		key(Qt::Key_Return, "\r");
+		check(doc->getSelectedText() == LR"(sin(x)\sup\{2\}+cos(x)\sup\{2\})", "Entering an angle failed");
+		check(QMetaObject::invokeMethod(name, "click") && doc->getSelectedText() == L"1",
+			"Failed to switch back to constant");
+	}
 	select(L"cos(x)*sin(x)");
 	trig("Sine times cosine");
 	select(L"sin(2*x)");
@@ -278,6 +319,19 @@ $$Literal x
 
 	select(L"0+1");
 	requireFormula("DirectOnly.mdoc", "Ground");
+	select(L"0");
+	auto* zero = requireFormula("DirectOnly.mdoc", "Zero factors");
+	check(zero->matchedPart() == 2 && zero->parameters().size() == 2, "Missing middle form match");
+	check(control.applyFormula(zero, 1, {{"x", "a"}}).isEmpty() && doc->getSelectedText() == L"0*a",
+		"First form should only require x");
+	check(control.applyFormula(zero, 3, {{"y", "b"}}).isEmpty() && doc->getSelectedText() == L"b*0",
+		"Last form should only require y");
+	select(L"0*a");
+	zero = requireFormula("DirectOnly.mdoc", "Zero factors");
+	check(zero->parameters().size() == 1 && control.applyFormula(zero, 2).isEmpty() &&
+		doc->getSelectedText() == L"0", "Unrelated parameter blocked a complete form");
+	check(control.applyFormula(zero, 1, {{"x", "b"}}).isEmpty() && doc->getSelectedText() == L"0*a",
+		"Parameter input overwrote a matched variable");
 	select(L"a+x");
 	auto* literal = requireFormula("DirectOnly.mdoc", "Literal x");
 	check(literal->matchedPart() == 1, "Literal x treated as a variable");

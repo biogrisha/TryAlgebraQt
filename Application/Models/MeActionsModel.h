@@ -25,6 +25,7 @@ public:
 public slots:
 	int partsNum() const;
 	int matchedPart() const;
+	QVariantList parameters() const;
 public:
 	TryAlgebraCore::Trs::FormulaRes m_data;
 	QString m_filePath;

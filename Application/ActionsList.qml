@@ -382,7 +382,33 @@ Rectangle {
                             readonly property int partCount: actionLoader.actionData.partsNum()
 
                             width: actionLoader.width
-                            implicitHeight: 34
+                            implicitHeight: 34 + parametersColumn.implicitHeight
+
+                            function showPart(part) {
+                                const inputs = {}
+                                let firstEmpty = null
+                                for (let i = 0; i < fields.count; ++i) {
+                                    const row = fields.itemAt(i)
+                                    inputs[row.modelData.name] = row.editor.text
+                                    if (!row.editor.text.trim() && !firstEmpty)
+                                        firstEmpty = row.editor
+                                }
+                                const error = meActionsControl.applyFormula(actionLoader.actionData, part, inputs)
+                                if (error.length) {
+                                    if (firstEmpty)
+                                        firstEmpty.forceActiveFocus()
+                                    formulaItem.ToolTip.show(error, 3500)
+                                    return
+                                }
+                                formulaItem.ToolTip.hide()
+                                root.selectedFormula = actionLoader.actionData
+                                currentPart = part
+                            }
+
+                            function step(delta) {
+                                showPart((currentPart - 1 + delta + partCount) % partCount + 1)
+                            }
+
                             radius: 4
                             color: root.selectedFormula === actionLoader.actionData
                                 ? "#cfe3ff"
@@ -393,7 +419,9 @@ Rectangle {
                             }
 
                             Row {
-                                anchors.fill: parent
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                height: 34
                                 anchors.leftMargin: 7
                                 anchors.rightMargin: 4
                                 spacing: 4
@@ -420,11 +448,7 @@ Rectangle {
 
                                     background: Item {}
 
-                                    onClicked: {
-                                        root.selectedFormula = actionLoader.actionData
-                                        formulaItem.currentPart = formulaItem.currentPart % formulaItem.partCount + 1
-                                        meActionsControl.applyFormula(actionLoader.actionData, formulaItem.currentPart)
-                                    }
+                                    onClicked: formulaItem.step(1)
                                 }
 
                                 Button {
@@ -435,13 +459,7 @@ Rectangle {
                                     height: 24
                                     text: "\u25c0"
 
-                                    onClicked: {
-                                        root.selectedFormula = actionLoader.actionData
-                                        formulaItem.currentPart = formulaItem.currentPart > 1
-                                            ? formulaItem.currentPart - 1
-                                            : formulaItem.partCount
-                                        meActionsControl.applyFormula(actionLoader.actionData, formulaItem.currentPart)
-                                    }
+                                    onClicked: formulaItem.step(-1)
                                 }
 
                                 Text {
@@ -464,13 +482,44 @@ Rectangle {
                                     height: 24
                                     text: "\u25b6"
 
-                                    onClicked: {
-                                        root.selectedFormula = actionLoader.actionData
-                                        formulaItem.currentPart = formulaItem.currentPart
-                                            < formulaItem.partCount
-                                            ? formulaItem.currentPart + 1
-                                            : 1
-                                        meActionsControl.applyFormula(actionLoader.actionData, formulaItem.currentPart)
+                                    onClicked: formulaItem.step(1)
+                                }
+                            }
+
+                            Column {
+                                id: parametersColumn
+                                y: 34
+                                x: 7
+                                width: parent.width - 14
+
+                                Repeater {
+                                    id: fields
+                                    model: actionLoader.actionData.parameters()
+                                    delegate: Row {
+                                        required property var modelData
+                                        property alias editor: input
+                                        width: parametersColumn.width
+                                        height: 34
+                                        spacing: 6
+
+                                        Text {
+                                            id: label
+                                            text: modelData.name + " : " + modelData.type
+                                            width: Math.min(implicitWidth, parent.width * 0.48)
+                                            height: input.height
+                                            verticalAlignment: Text.AlignVCenter
+                                            font.pixelSize: 12
+                                            elide: Text.ElideRight
+                                        }
+                                        TextField {
+                                            id: input
+                                            width: parent.width - label.width - parent.spacing
+                                            height: 30
+                                            placeholderText: qsTr("Expression")
+                                            font.pixelSize: 12
+                                            selectByMouse: true
+                                            onAccepted: formulaItem.step(1)
+                                        }
                                     }
                                 }
                             }

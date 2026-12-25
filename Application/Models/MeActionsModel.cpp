@@ -162,6 +162,17 @@ int MeFormulaRes::matchedPart() const
 	return m_data.matchedPart;
 }
 
+QVariantList MeFormulaRes::parameters() const
+{
+	QVariantList result;
+	for (const auto& [name, type] : m_data.parameters)
+		result.append(QVariantMap{
+			{ "name", QString::fromStdWString(name) },
+			{ "type", QString::fromStdWString(type.toString()) }
+		});
+	return result;
+}
+
 MatrixScalingData::MatrixScalingData(QObject* parent)
 	: MeActionData(parent)
 {

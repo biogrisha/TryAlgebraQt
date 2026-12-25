@@ -81,14 +81,27 @@ void MeActionsControl::parseInverse(const QString& parserName)
 	}*/
 }
 
-void MeActionsControl::applyFormula(MeActionData* actionData, int part)
+QString MeActionsControl::applyFormula(MeActionData* actionData, int part, const QVariantMap& inputs)
 {
-	if (auto* formulaRes = qobject_cast<MeFormulaRes*>(actionData))
+	auto* formula = qobject_cast<MeFormulaRes*>(actionData);
+	auto* doc = AppGlobal::appMod->docModel()->currDoc();
+	if (!formula || !doc || doc->filePath() != formula->m_filePath || doc->meDoc()->getSelectedText().empty())
+		return tr("Select the expression again.");
+	try
 	{
-		auto* currDoc = AppGlobal::appMod->docModel()->currDoc();
-		if (!currDoc || currDoc->filePath() != formulaRes->m_filePath ||
-			part < 1 || part > formulaRes->partsNum() || currDoc->meDoc()->getSelectedText().empty()) return;
-		currDoc->meDoc()->type(formulaRes->m_data.forms[part - 1], true);
+		auto locals = DocumentTyping::variables(doc->meDoc()->getText());
+		std::map<std::wstring, std::wstring> values;
+		for (auto it = inputs.cbegin(); it != inputs.cend(); ++it)
+			values.emplace(it.key().toStdWString(), it.value().toString().trimmed().toStdWString());
+		auto result = AppGlobal::appMod->formulasSystem()->instantiate(formula->m_data, part, locals, values);
+		if (!result) return tr("Enter an expression of the indicated type using declared variables.");
+		doc->meDoc()->type(std::move(*result), true);
+		return {};
+	}
+	catch (const std::exception& e)
+	{
+		qWarning() << "Cannot apply formula:" << e.what();
+		return tr("Cannot apply this formula. Check the expression.");
 	}
 }
 

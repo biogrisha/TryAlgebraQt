@@ -12,6 +12,7 @@ Open [examples](../../examples) as the project folder and press **Compile**. In 
 | ∫₀¹ x·x dx | Choose **Unit interval moment** to get ⅓, or **Integral of x squared** to keep the endpoints visible. |
 | ∫ₐᵇ cos(x)·sin(x) dx | Choose **Sine times cosine**. Switch between the sine-squared and cosine-squared evaluations. |
 | `sin(x)*sin(x)` | Apply **Sine power reduction**. |
+| `1` | Under **Pythagorean identity**, enter `x` for `u` and press Enter to expand to sin²(x) + cos²(x). |
 
 Working documents need no imports. Each time you open the menu, the editor reads declarations such as `x : Real` anywhere in the current document. To inspect the fully typed term, choose **Annotate expression with types** → **lib/Functions.mdoc**. This choice affects only that annotation.
 
@@ -44,7 +45,9 @@ $$Sine chain rule
 
 Only working documents use standalone declarations like `u : Real`. In formulas and rules, annotate every occurrence. `\tp\{Real\,\vr\uni\{u\}\}` matches a real term. `\tp\{Real\,2\}` matches the real literal `2`. Repeated variables must match the same typed value modulo the rules. When a replacement introduces a literal that the document does not declare, the editor keeps its type annotation.
 
-The editor tries each form in order and offers the first match that can instantiate every form. TRS exploration starts at the selection and includes its subterms. It is bounded to keep the menu responsive, so expansive rule sets may miss matches.
+The editor tries each form in order. When a matching form leaves a variable undetermined, its menu entry includes a field for that variable. Enter a declared name or an expression such as `a+b`. The editor checks the type and uses the same value at every occurrence. Only the inputs needed for the requested form are required. Invalid input leaves the selection unchanged.
+
+TRS exploration starts at the selection and includes its subterms. It is bounded to keep the menu responsive, so expansive rule sets may miss matches.
 
 ## Run the tests
 

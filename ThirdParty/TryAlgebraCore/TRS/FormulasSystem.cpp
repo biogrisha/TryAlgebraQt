@@ -30,22 +30,27 @@ namespace TryAlgebraCore::Trs
 
 		using Substitution = std::map<std::wstring, TypedTerm>;
 
-		std::optional<TypedTerm> substitute(const TypedTerm& term, const Substitution& values)
+		// A matched side may omit a parameter used on another side. Preserve
+		// the hole so the editor can request its value when changing forms.
+		TypedTerm substitute(const TypedTerm& term, const Substitution& values)
 		{
 			if (term.kind == Kind::PatternVariable)
 			{
 				auto match = values.find(term.name);
-				if (match == values.end()) return {};
-				return match->second;
+				return match == values.end() ? term : match->second;
 			}
 			TypedTerm result{ term.kind, term.name, term.type, {}, term.bound };
 			for (auto& child : term.arguments)
-			{
-				auto value = substitute(child, values);
-				if (!value) return {};
-				result.arguments.push_back(std::move(*value));
-			}
+				result.arguments.push_back(substitute(child, values));
 			return result;
+		}
+
+		std::optional<std::wstring> render(const TypedParser& parser, const TypedTerm& term, const Variables& locals)
+		{
+			auto text = parser.format(term, locals);
+			// Reject notation changes and accidental capture under binders.
+			if (parser.parse(text, locals) != term) return {};
+			return text;
 		}
 
 		// Compact IDs keep Unicode names and punctuation out of the TRS string keys.
@@ -270,15 +275,15 @@ namespace TryAlgebraCore::Trs
 					bool found = false;
 					for (auto& values : matching.match(formula.forms[i]))
 					{
-						FormulaRes result{ formula.name, {}, static_cast<int>(i + 1) };
+						FormulaRes result{ formula.name, {}, static_cast<int>(i + 1), bundle.rules.functionsPath };
 						for (auto& form : formula.forms)
 						{
 							auto term = substitute(form, values);
-							if (!term) break;
-							auto rendered = parser.format(*term, locals);
-							// Never offer a spelling that would change the term on reparse.
-							if (parser.parse(rendered, locals) != term) break;
-							result.forms.push_back(std::move(rendered));
+							Variables missing;
+							collectVariables(term, missing);
+							if (missing.empty() && !render(parser, term, locals)) break;
+							result.parameters.merge(missing);
+							result.forms.push_back(std::move(term));
 						}
 						if (result.forms.size() != formula.forms.size()) continue;
 						file.formulas.push_back(std::move(result));
@@ -291,5 +296,26 @@ namespace TryAlgebraCore::Trs
 			if (!file.formulas.empty()) results.push_back(std::move(file));
 		}
 		return results;
+	}
+
+	std::optional<std::wstring> FormulasSystem::instantiate(const FormulaRes& formula, int part,
+		const Variables& locals, const std::map<std::wstring, std::wstring>& inputs) const
+	{
+		auto it = m_functions.find(formula.functionsPath);
+		if (it == m_functions.end() || part < 1 || part > formula.forms.size()) return {};
+		const auto& parser = it->second;
+		const auto& form = formula.forms[part - 1];
+		Variables required;
+		collectVariables(form, required);
+		Substitution values;
+		for (auto& [name, type] : required)
+		{
+			auto input = inputs.find(name);
+			if (input == inputs.end()) return {};
+			auto term = parser.parse(input->second, locals);
+			if (!term || term->type != type) return {};
+			values.emplace(name, std::move(*term));
+		}
+		return render(parser, values.empty() ? form : substitute(form, values), locals);
 	}
 }

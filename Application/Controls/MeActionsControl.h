@@ -15,6 +15,6 @@ public slots:
 	QString simplify(const QString& functionsFile, const QString& trsFile);
 	void parse(const QString& parserName);
 	void parseInverse(const QString& parserName);
-	void applyFormula(MeActionData* actionData, int part);
+	QString applyFormula(MeActionData* actionData, int part, const QVariantMap& inputs = {});
 	void scaleMatrix(MatrixScalingData* actionData, int row, int column);
 };

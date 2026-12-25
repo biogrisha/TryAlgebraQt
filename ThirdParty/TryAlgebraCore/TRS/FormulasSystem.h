@@ -8,8 +8,10 @@ namespace TryAlgebraCore::Trs
 	struct FormulaRes
 	{
 		std::wstring formulaName;
-		std::vector<std::wstring> forms;
+		std::vector<TypedTerm> forms;
 		int matchedPart = 1;
+		std::wstring functionsPath;
+		TypedParser::Variables parameters;
 	};
 
 	struct FileRes
@@ -38,6 +40,8 @@ namespace TryAlgebraCore::Trs
 		std::optional<std::wstring> simplify(const std::wstring& selection,
 			const Variables& locals, const RuleSet& rules) const;
 		std::vector<FileRes> findFormulas(const std::wstring& selection, const Variables& locals) const;
+		std::optional<std::wstring> instantiate(const FormulaRes& formula, int part,
+			const Variables& locals, const std::map<std::wstring, std::wstring>& inputs) const;
 
 	private:
 		struct Equation

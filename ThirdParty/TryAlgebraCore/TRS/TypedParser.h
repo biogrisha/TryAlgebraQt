@@ -19,6 +19,7 @@ namespace TryAlgebraCore::Trs
 		std::wstring name;
 		std::vector<TermType> arguments;
 		bool variable = false;
+		std::wstring toString() const;
 		bool operator==(const TermType&) const = default;
 	};
 

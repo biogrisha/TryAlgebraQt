@@ -283,6 +283,11 @@ namespace TryAlgebraCore::Trs
 		}
 	}
 
+	std::wstring TermType::toString() const
+	{
+		return typeText(*this);
+	}
+
 	std::wstring TypedTerm::toMdoc() const
 	{
 		std::wstring result;
