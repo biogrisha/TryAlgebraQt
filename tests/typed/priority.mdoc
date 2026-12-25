@@ -1,0 +1,12 @@
+x : X
+y : Y
+z : Z
+\tp\{X\,\vr\uni\{x\}\}\tp\{Y\,\vr\uni\{y\}\} : U first 20
+\tp\{X\,\vr\uni\{x\}\}\tp\{Y\,\vr\uni\{y\}\} : U tied 20
+\tp\{U\,\vr\uni\{u\}\}\tp\{Z\,\vr\uni\{z\}\} : V fallback 30
+\tp\{U\,\vr\uni\{u\}\}\tp\{Z\,\vr\uni\{z\}\} : V restart 10
+\tp\{Y\,\vr\uni\{y\}\}\tp\{Z\,\vr\uni\{z\}\} : W alternative 40
+\tp\{X\,\vr\uni\{x\}\}\tp\{W\,\vr\uni\{w\}\} : R full 50
+\tp\{X\,\vr\uni\{x\}\}\tp\{U\,\vr\uni\{u\}\} : S stuck 5
+\tp\{X\,\vr\uni\{x\}\}\tp\{V\,\vr\uni\{v\}\} : R backtrack 50
+\tp\{S\,\vr\uni\{s\}\}\tp\{V\,\vr\uni\{v\}\} : Result finish 1

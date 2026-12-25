@@ -16,6 +16,7 @@
 //#include "MeParserGenericTest.h"
 //#include "MeSimpleToStrTest.h"
 #include "PatternMatchingTest.h"
+#include "DocumentsModelTest.h"
 
 int main(int argc, char* argv[])
 {

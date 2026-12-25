@@ -1,0 +1,30 @@
+a : Real
+b : Real
+c : Real
+2 : Real
+A : Mat 3 3
+B : Mat 2 3
+V : Real
+V\sub\{1\} : Vec 3
+V\sub\{2\} : Vec 3
+V\sub\{3\} : Vec 2
+x : Real
+
+\tp\{Real\,\vr\uni\{a\}\}+\tp\{Real\,\vr\uni\{b\}\} : Real add 30
+\tp\{Real\,\vr\uni\{a\}\}%\tp\{Real\,\vr\uni\{a\}\} : Real same 10
+\tp\{Real\,\vr\uni\{a\}\}-\tp\{Real\,\vr\uni\{b\}\} : Real sub 30 left
+\tp\{Real\,\vr\uni\{a\}\}^\tp\{Real\,\vr\uni\{b\}\} : Real power 10 right
+\tp\{Real\,\vr\uni\{a\}\}\sup\{\tp\{Real\,\vr\uni\{b\}\}\} : Real pow 10
+\tp\{Mat \vr\uni\{m\} \vr\uni\{n\}\,\vr\uni\{a\}\}\tp\{Vec \vr\uni\{n\}\,\vr\uni\{b\}\} : Vec \vr\uni\{m\} matVecMul 10
+\tp\{Real\,\vr\uni\{a\}\}\tp\{Vec \vr\uni\{n\}\,\vr\uni\{b\}\} : Vec \vr\uni\{n\} mul 20
+\tp\{Vec \vr\uni\{n\}\,\vr\uni\{a\}\}⋅\tp\{Vec \vr\uni\{n\}\,\vr\uni\{b\}\} : Real dot 20
+\tp\{Mat \vr\uni\{m\} \vr\uni\{n\}\,\vr\uni\{a\}\}+\tp\{Mat \vr\uni\{m\} \vr\uni\{n\}\,\vr\uni\{b\}\} : Mat \vr\uni\{m\} \vr\uni\{n\} matAdd 30
+f(\tp\{Real\,\vr\uni\{a\}\},\tp\{Real\,\vr\uni\{b\}\}) : Real f 40
+h(\tp\{\vr\uni\{T\}\,\vr\uni\{T\}\},\tp\{\vr\uni\{T\}\,\vr\uni\{y\}\}) : \vr\uni\{T\} choose 15
+j(\tp\{\vr\uni\{T\}\,\vr\uni\{v\}\},\tp\{Real\,\vr\uni\{v\}\}) : \vr\uni\{T\} sameReal 15
+g(\tp\{Pair \vr\uni\{T\} \vr\uni\{T\}\,\vr\uni\{p\}\}) : \vr\uni\{T\} first 15
+\fr\{\tp\{\vr\uni\{T\}\,\vr\uni\{v\}\}\,\tp\{\vr\uni\{T\}\,\vr\uni\{v\}\}\} : \vr\uni\{T\} repeated 5
+(\tp\{\vr\uni\{T\}\,\vr\uni\{a\}\},\tp\{\vr\uni\{U\}\,\vr\uni\{b\}\}) : Pair \vr\uni\{T\} \vr\uni\{U\} pair 40
+\fr\{\tp\{Real\,\vr\uni\{a\}\}\,\tp\{Real\,\vr\uni\{b\}\}\} : Real divide 10
+\ft\∫\{\tp\{Real\,\vr\uni\{b\}\}\,\tp\{Real\,\vr\uni\{a\}\}\}\tp\{Real\,\vr\uni\{F\}\} d\tp\{Real\,\vr\uni\{x\}\} : Real integral
+    → integral(b, a, [x]F)

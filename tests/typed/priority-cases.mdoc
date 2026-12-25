@@ -1,0 +1,5 @@
+xy → first(x,y) : U
+xyz → restart(first(x,y),z) : V
+yz → alternative(y,z) : W
+xxyz → reject
+xxyxyz → finish(stuck(x,first(x,y)),restart(first(x,y),z)) : Result

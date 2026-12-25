@@ -1,0 +1,45 @@
+a + b\sup\{c\}V\sub\{1\}⋅AV\sub\{2\} → add(a,dot(mul(pow(b,c),V\sub\{1\}),matVecMul(A,V\sub\{2\}))) : Real
+BV\sub\{1\} → matVecMul(B,V\sub\{1\}) : Vec 2
+BV\sub\{3\} → reject
+A+B → reject
+A+A → matAdd(A,A) : Mat 3 3
+V\sub\{1\}⋅V\sub\{3\} → reject
+a-b-c → sub(sub(a,b),c) : Real
+a^b^c → power(a,power(b,c)) : Real
+a\sup\{b+c\} → pow(a,add(b,c)) : Real
+\fr\{a+b\,c\} → divide(add(a,b),c) : Real
+f(a,b+c) → f(a,add(b,c)) : Real
+(a,V\sub\{1\}) → pair(a,V\sub\{1\}) : Pair Real (Vec 3)
+((a,b),c) → pair(pair(a,b),c) : Pair (Pair Real Real) Real
+\ft\∫\{x\,a\}x\sup\{2\} dx → integral(x,a,[x]pow(x,2)) : Real
+\ft\∫\{b\,a\}t+a dt → integral(b,a,[t]add(t,a)) : Real
+\ft\∫\{b\,a\}\ft\∫\{t\,a\}t+u du dt → integral(b,a,[t]integral(t,a,[u]add(t,u))) : Real
+\ft\∫\{b\,a\}t dt + t → reject
+\ft\∫\{t\,a\}t dt → reject
+\ft\∫\{b\,a\}t dx → reject
+\ft\∫\{b\,a\}a d2 → reject
+\ft\∫\{b\,a\}a → reject
+a+ → reject
+a+unknown → reject
+a → a : Real
+V → V : Real
+\tp\{Real\,q\}+a → add(q,a) : Real
+\tp\{Vec 3\,a\} → reject
+\tp\{Vec 2\,BV\sub\{1\}\} → matVecMul(B,V\sub\{1\}) : Vec 2
+\tp\{Vec 3\,BV\sub\{1\}\} → reject
+(BV\sub\{1\},AV\sub\{2\}) → pair(matVecMul(B,V\sub\{1\}),matVecMul(A,V\sub\{2\})) : Pair (Vec 2) (Vec 3)
+a%a → same(a) : Real
+a%b → reject
+\ft\∫\{b\,a\}A+a dA → integral(b,a,[A]add(A,a)) : Real
+\ft\∫\{A\,a\}A+a dA → reject
+h(a,A) → reject
+h(a,b) → choose(a,b) : Real
+h(A,B) → reject
+h(B,B) → choose(B,B) : Mat 2 3
+h((a,b),(b,c)) → choose(pair(a,b),pair(b,c)) : Pair Real Real
+j(\tp\{Vec 3\,q\},\tp\{Real\,q\}) → reject
+j(\tp\{Real\,q\},\tp\{Real\,q\}) → sameReal(q) : Real
+g((A,B)) → reject
+g((B,B)) → first(pair(B,B)) : Mat 2 3
+\fr\{a+b\,a+c\} → divide(add(a,b),add(a,c)) : Real
+\fr\{a+b\,a+b\} → repeated(add(a,b)) : Real

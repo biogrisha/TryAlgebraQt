@@ -77,47 +77,32 @@ void DocumentsModel::addDocInfo(DocumentInfo&& Info)
 	onDocumentAdded(&m_documents.back());
 }
 
-void DocumentsModel::removeDocInfo(const QString& fileName)
+void DocumentsModel::removeDocInfo(const QString& filePath)
 {
-	//find index
-	int i = 0;
-	bool foundFile = false;
-
-	for (; i < m_documents.size(); i++)
+	if (auto id = getDocId(filePath))
 	{
-		if (m_documents[i].filePath() == fileName)
-		{
-			foundFile = true;
-			break;
-		}
+		removeDocInfo(*id);
 	}
-
-	if (!foundFile)
-	{
-		return;
-	}
-
-	onBeforeDocRemoved(&m_documents[i]);
-	if (m_curDocPath == fileName)
-	{
-		if (m_documents.size() > 1)
-		{
-			setCurrentDocument(0);
-		}
-	}
-	beginRemoveRows(QModelIndex(), i, i);
-	m_documents.erase(m_documents.begin() + i);
-	endRemoveRows();
 }
 
 void DocumentsModel::removeDocInfo(qint32 ind)
 {
+	if (ind < 0 || ind >= rowCount())
+	{
+		return;
+	}
+
+	const bool closingCurrent = m_curDocPath == m_documents[ind].filePath();
 	onBeforeDocRemoved(&m_documents[ind]);
 	beginRemoveRows(QModelIndex(), ind, ind);
-	bool isCurDoc = m_curDocPath == m_documents[ind].filePath();
 	m_documents.erase(m_documents.begin() + ind);
+	if (closingCurrent)
+	{
+		m_curDocPath.reset();
+	}
 	endRemoveRows();
-	if (isCurDoc && m_documents.size() > 1)
+
+	if (closingCurrent && !m_documents.empty())
 	{
 		setCurrentDocument(0);
 	}
