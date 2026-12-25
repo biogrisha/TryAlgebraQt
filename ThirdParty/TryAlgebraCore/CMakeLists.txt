@@ -64,6 +64,13 @@ add_library(TryAlgebraCore STATIC
 
 	TRS/Trs.h
 	TRS/Trs.cpp
+	TRS/TermIntermediate.h
+	TRS/TermIntermediate.cpp
+	TRS/PatternMatcher.h
+	TRS/PatternMatcherInternal.h
+	TRS/PatternCompiler.cpp
+	TRS/CaptureLengthSolver.cpp
+	TRS/PatternMatcher.cpp
 	TRS/PatternMatchingHelpers.h
 	TRS/PatternMatchingHelpers.cpp
 	TRS/MeParserGeneric.h
