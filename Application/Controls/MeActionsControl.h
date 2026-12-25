@@ -11,6 +11,8 @@ class MeActionsControl : public QObject
 public:
 	MeActionsControl() = default;
 public slots:
+	bool annotateTypes(const QString& functionsFile);
+	QString simplify(const QString& functionsFile, const QString& trsFile);
 	void parse(const QString& parserName);
 	void parseInverse(const QString& parserName);
 	void applyFormula(MeActionData* actionData, int part);

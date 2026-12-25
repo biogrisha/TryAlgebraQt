@@ -1,0 +1,32 @@
+a/b/c → slash(slash(a,b),c) : Real
+(a+b)/c/a → slash(slash(add(a,b),c),a) : Real
+(a+b)/c+a → add(slash(add(a,b),c),a) : Real
+a/(b/c) → slash(a,slash(b,c)) : Real
+sin((a+b)/c) → sin(slash(add(a,b),c)) : Real
+sin(a+b)/c → slash(sin(add(a,b)),c) : Real
+sin(sin(a+b)) → sin(sin(add(a,b))) : Real
+~a! → neg(factorial(a)) : Real
+a^b^c → power(a,power(b,c)) : Real
+a\sup\{b\sup\{c\}\} → raised(a,raised(b,c)) : Real
+\fr\{a+b\,sin(c)\} → fraction(add(a,b),sin(c)) : Real
+\fr\{d\,dx\}(sin(a+b)) → derivativeX(sin(add(a,b))) : Real
+\fr\{d\,dx\}(\fr\{a\,b\}) → derivativeX(fraction(a,b)) : Real
+\fr\{\fr\{d\,dx\}(a)\,b\} → fraction(derivativeX(a),b) : Real
+\fr\{d\,dy\}(a) → reject
+int\sub\{t\}t+a d[t] → integral([t]add(t,a)) : Real
+int\sub\{t\}t d[u] → reject
+int\sub\{t\}t d[t]+t → reject
+int\sub\{A\}A d[A] → integral([A]A) : Real
+int\sub\{t\}int\sub\{u\}t+u d[u] d[t] → integral([t]integral([u]add(t,u))) : Real
+int\sub\{t\}int\sub\{u\}t+u d[t] d[u] → reject
+int\sub\{t\}int\sub\{t\}t d[t] d[t] → integral([t]integral([t]t)) : Real
+a+open[t]sin(t)end[t] → add(a,scoped([t]sin(t))) : Real
+open[t]t end[u] → reject
+open[t]t end[t]+open[u]u end[u] → add(scoped([t]t),scoped([u]u)) : Real
+open[t]int\sub\{u\}t+u d[u]end[t] → scoped([t]integral([u]add(t,u))) : Real
+open[t]end[t] → reject
+open[t]t → reject
+\ft\∫\{b+c\,t=a\}t dt → definite(add(b,c),a,[t]t) : Real
+\ft\∫\{b\,t=a\}t du → reject
+\ft\∫\{t\,t=a\}t dt → reject
+\ft\∫\{b\,t=a+c\}t dt → definite(b,add(a,c),[t]t) : Real

@@ -13,6 +13,8 @@ namespace NewTrs
 	{
 		bool stored = false;
 		std::string label;
+		// Zero is the original untyped domain. Typed clients intern their sorts.
+		size_t sort = 0;
 		std::string termString;
 		std::vector<Term*> children;
 		std::vector<Term*> eReps;
@@ -80,6 +82,10 @@ namespace NewTrs
 	public:
 
 		std::vector<std::unordered_map<Term*, Term*>> run(Term* pat);
+		void saturate();
+		// Best node per e-class, borrowed until the graph is changed.
+		using Extraction = std::unordered_map<Term*, Term*>;
+		Extraction extractSmallest() const;
 		void setIds(std::vector<Identity>&& ids);
 		void setSubj(Term* subj);
 		bool cong(Term* t1, Term* t2);
@@ -110,5 +116,9 @@ namespace NewTrs
 		std::map<std::string, std::unique_ptr<Term>> m_rulesStorage;
 		std::map<std::string, std::unique_ptr<Term>> m_saturationStorage;
 		std::map<std::string, std::unique_ptr<Term>> m_patStorage;
+	private:
+		bool saturateRound();
+		bool m_saturated = false;
+		size_t m_rounds = 0;
 	};
 }

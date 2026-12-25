@@ -1,210 +1,295 @@
 #include "FormulasSystem.h"
-#include "FileParser.h"
+#include "Trs.h"
+#include <Me/include/MeParser.h>
+#include <Me/include/MeContainer.h>
+#include <algorithm>
+#include <stdexcept>
 
 namespace TryAlgebraCore::Trs
 {
+	namespace
+	{
+		using Variables = TypedParser::Variables;
+		using Kind = TypedTerm::Kind;
+
+		TypedParser declarations(const std::wstring& text)
+		{
+			return TypedParser(*MeParser::parseDocument(text), text);
+		}
+
+		void collectVariables(const TypedTerm& term, Variables& variables)
+		{
+			if (term.kind == Kind::PatternVariable)
+			{
+				auto [it, inserted] = variables.emplace(term.name, term.type);
+				if (!inserted && it->second != term.type)
+					throw std::invalid_argument("Inconsistent variable types in equation");
+			}
+			for (auto& child : term.arguments) collectVariables(child, variables);
+		}
+
+		using Substitution = std::map<std::wstring, TypedTerm>;
+
+		std::optional<TypedTerm> substitute(const TypedTerm& term, const Substitution& values)
+		{
+			if (term.kind == Kind::PatternVariable)
+			{
+				auto match = values.find(term.name);
+				if (match == values.end()) return {};
+				return match->second;
+			}
+			TypedTerm result{ term.kind, term.name, term.type, {}, term.bound };
+			for (auto& child : term.arguments)
+			{
+				auto value = substitute(child, values);
+				if (!value) return {};
+				result.arguments.push_back(std::move(*value));
+			}
+			return result;
+		}
+
+		// Compact IDs keep Unicode names and punctuation out of the TRS string keys.
+		// The engine takes ownership of all trees passed to setIds/setSubj/run.
+		class Matching
+		{
+			struct Symbol
+			{
+				Kind kind;
+				std::wstring name;
+				size_t sort;
+				size_t arity;
+				bool bound;
+				bool operator==(const Symbol&) const = default;
+			};
+			std::vector<Symbol> symbols;
+			std::vector<TermType> types;
+
+			template<class T>
+			static size_t intern(std::vector<T>& table, const T& value)
+			{
+				auto it = std::ranges::find(table, value);
+				if (it != table.end()) return it - table.begin();
+				table.push_back(value);
+				return table.size() - 1;
+			}
+
+			const Symbol& symbol(const NewTrs::Term* t) const { return symbols.at(std::stoul(t->label)); }
+
+			TypedTerm decode(NewTrs::Term* term, const NewTrs::Trs::Extraction* best = nullptr) const
+			{
+				if (best) term = best->at(NewTrs::Trs::find(term));
+				auto& s = symbol(term);
+				TypedTerm result{ s.kind, s.name, types.at(s.sort - 1), {}, s.bound };
+				for (auto* child : term->children) result.arguments.push_back(decode(child, best));
+				return result;
+			}
+
+			NewTrs::Trs engine;
+
+			NewTrs::Term* encode(const TypedTerm& term)
+			{
+				auto* node = new NewTrs::Term;
+				node->sort = 1 + intern(types, term.type);
+				node->isVariable = term.kind == Kind::PatternVariable;
+				node->label = std::to_string(intern(symbols,
+					Symbol{ term.kind, term.name, node->sort, term.arguments.size(), term.bound }));
+				node->eRep = node;
+				node->eReps.push_back(node);
+				for (auto& arg : term.arguments) node->children.push_back(encode(arg));
+				return node;
+			}
+
+		public:
+			Matching(const TypedTerm& subject, const auto& equations)
+			{
+				std::vector<NewTrs::Identity> rules;
+				for (auto& rule : equations)
+					rules.push_back({ {}, encode(rule.forms[0]), encode(rule.forms[1]) });
+				engine.setIds(std::move(rules));
+				engine.setSubj(encode(subject));
+			}
+
+			TypedTerm simplify()
+			{
+				engine.saturate();
+				auto best = engine.extractSmallest();
+				return decode(engine.m_subj, &best);
+			}
+
+			std::vector<Substitution> match(const TypedTerm& form)
+			{
+				std::vector<Substitution> results;
+				for (auto& match : engine.run(encode(form)))
+				{
+					auto& values = results.emplace_back();
+					for (auto& [key, value] : match) values.emplace(symbol(key).name, decode(value));
+				}
+				return results;
+			}
+		};
+	}
+
 	void FormulasSystem::clear()
 	{
-		m_trsFiles.clear();
-		m_parserFiles.clear();
-		m_formulasFiles.clear();
-		m_termElaborators.clear();
-		m_bundles.clear();
-		m_lastRes.clear();
+		*this = FormulasSystem{};
 	}
 
 	void FormulasSystem::addFile(const std::wstring& document, const std::wstring& filePath)
 	{
-		FileParser parser;
-		auto file = parser.parse(document, filePath);
-		if (auto* parserFile = std::get_if<ParserFile>(&file))
-		{
-			m_parserFiles.push_back(std::move(*parserFile));
-		}
-		else if (auto* trsFile = std::get_if<TrsFile>(&file))
-		{
-			m_trsFiles.push_back(std::move(*trsFile));
-		}
-		else if (auto* formulasFile = std::get_if<FormulasFile>(&file))
-		{
-			m_formulasFiles.push_back(std::move(*formulasFile));
-		}
+		m_compilingFile = filePath;
+		auto file = FileParser().parse(document, filePath);
+		if (!std::holds_alternative<std::monostate>(file))
+			m_files.insert_or_assign(filePath, std::move(file));
 	}
 
 	void FormulasSystem::compile()
 	{
-		//create term elaborators
-		for (auto& parserFile : m_parserFiles)
+		for (auto& [path, file] : m_files)
 		{
-			auto termElaborator = std::make_unique<TermElaborator>(std::move(parserFile.operatorElaborator));
-			m_termElaborators.emplace(parserFile.filePath, std::move(termElaborator));
+			m_compilingFile = path;
+			if (auto* functions = std::get_if<FunctionsFile>(&file))
+			{
+				auto parser = declarations(functions->declarations);
+				if (!parser.atoms().empty())
+					throw std::invalid_argument("Standalone declarations belong in working documents. Annotate function parameters inline.");
+				m_functions.emplace(path, std::move(parser));
+			}
+			if (auto* legacy = std::get_if<ParserFile>(&file))
+				m_termElaborators.emplace(path, std::make_unique<TermElaborator>(std::move(legacy->operatorElaborator)));
 		}
-		m_parserFiles.clear();
-	}
-
-	void FormulasSystem::findFormulas(const std::wstring& subjString)
-	{
-		//m_lastRes.clear();
-		//auto subjIntermediate = parseToTermIntermediate(subjString);
-		//for (auto& [key, bundle] : m_bundles)
-		//{
-		//	auto subjCopy = copyTermIntermediate(subjIntermediate);
-		//	bundle->transformer->applyAll(subjCopy);
-		//	NewTrs::Term* subjTerm = nullptr;
-		//	toTerm(subjCopy.back(), subjTerm);
-		//	auto trs = createTrs(bundle->trsPath, bundle->transformer);
-		//	trs->setSubj(subjTerm);
-		//	for (auto& file : bundle->formulaFiles)
-		//	{
-		//		FileRes fileRes;
-		//		fileRes.filePath = file.filePath;
-		//		for (auto& formula : file.formulas)
-		//		{
-		//			FormulaRes formulaRes;
-		//			formulaRes.formulaName = formula.name;
-		//			for (auto& id : formula.equality)
-		//			{
-		//				NewTrs::Term* idTerm = nullptr;
-		//				toTerm(id.back(), idTerm);
-		//				auto matches = trs->run(idTerm);
-
-		//				if (!matches.empty())
-		//				{
-		//					for (auto& idSub : formula.equality)
-		//					{
-		//						std::vector<std::wstring> variations;
-		//						for (auto& match : matches)
-		//						{
-		//							auto idCopy = copyTermIntermediate(idSub);
-		//							for (auto& [var, sub] : match)
-		//							{
-		//								std::unique_ptr<TermIntermediate> varInter;
-		//								std::unique_ptr<TermIntermediate> subInter;
-		//								toIntermediate(var, varInter);
-		//								toIntermediate(sub, subInter);
-
-		//								substitute(idCopy.back(), varInter, subInter);
-		//							}
-		//							variations.emplace_back();
-		//							bundle->transformer->applyAllInverse(idCopy);
-		//							termIntermediateToStr(idCopy, variations.back());
-		//						}
-		//						if (!variations.empty())
-		//						{
-		//							formulaRes.exprs.push_back(std::move(variations));
-		//						}
-		//					}
-		//					if (!formulaRes.exprs.empty())
-		//					{
-		//						fileRes.formulas.push_back(std::move(formulaRes));
-		//					}
-		//					break;
-		//				}
-
-		//			}
-		//		}
-		//		if (!fileRes.formulas.empty())
-		//		{
-		//			m_lastRes.push_back(std::move(fileRes));
-		//		}
-		//	}
-		//}
-	}
-
-	const std::vector<FileRes>& FormulasSystem::lastRes() const
-	{
-		return m_lastRes;
-	}
-
-	const std::unordered_map<std::wstring, std::unique_ptr<TermElaborator>>& FormulasSystem::termElaborators() const
-	{
-		return m_termElaborators;
-	}
-
-	void FormulasSystem::toTerm(const std::unique_ptr<TermIntermediate>& from, NewTrs::Term*& to, NewTrs::Term* parent)
-	{
-		to = new NewTrs::Term;
-		to->isVariable = from->isVariable;
-		//const auto& [it, inserted] = m_symbols.emplace(from->label, m_ch);
-		//if (inserted)
-		//{
-		//	m_ch++;
-		//	it->second = m_ch;
-		//	m_symbolsInv[m_ch] = from->label;
-		//}
-		//to->label = std::string(1, it->second);
-		to->label = std::string(from->label.begin(), from->label.end());
-		to->eRep = to;
-		to->eReps.push_back(to);
-		if (parent)
+		for (auto& [path, file] : m_files)
 		{
-			to->parents.insert(parent);
+			auto* formulas = std::get_if<FormulasFile>(&file);
+			if (!formulas) continue;
+			m_compilingFile = path;
+			auto functions = m_functions.find(formulas->parserFilePath);
+			if (functions == m_functions.end())
+			{
+				m_compilingFile += L" (" + formulas->parserFilePath + L")";
+				throw std::invalid_argument("Functions file not found");
+			}
+			auto tr = m_files.find(formulas->trsFilePath);
+			if (tr == m_files.end() || !std::holds_alternative<TrsFile>(tr->second))
+			{
+				m_compilingFile += L" (" + formulas->trsFilePath + L")";
+				throw std::invalid_argument("TRS file not found");
+			}
+			auto& parser = functions->second;
+			auto& trs = std::get<TrsFile>(tr->second);
+			Bundle bundle{ path, { functions->first, trs.filePath } };
+
+			auto equation = [&](std::wstring name, const std::vector<std::wstring>& sides) {
+				Equation result{ std::move(name) };
+				Variables variables;
+				for (auto& side : sides)
+				{
+					auto parsed = parser.parsePattern(side);
+					if (!parsed)
+						throw std::invalid_argument("Cannot parse equation. Annotate each variable and literal inline using the imported functions.");
+					collectVariables(*parsed, variables);
+					if (!result.forms.empty() && result.forms.front().type != parsed->type)
+						throw std::invalid_argument("Equation sides have different types");
+					result.forms.push_back(std::move(*parsed));
+				}
+				return result;
+			};
+
+			m_compilingFile = trs.filePath;
+			// Several formula files can share the same grammar and TRS.
+			if (auto [rules, fresh] = m_rules.try_emplace(bundle.rules); fresh)
+			{
+				for (auto& [lhs, rhs] : trs.rules)
+				{
+					auto rule = equation({}, { lhs, rhs });
+					Variables left, right;
+					collectVariables(rule.forms[0], left);
+					collectVariables(rule.forms[1], right);
+					for (auto& [name, type] : right)
+						if (!left.contains(name)) throw std::invalid_argument("Unbound variable in TRS result");
+					rules->second.push_back(std::move(rule));
+				}
+			}
+			m_compilingFile = path;
+			for (auto& formula : formulas->formulas)
+			{
+				m_compilingFile = path + L" (" + formula.name + L")";
+				bundle.formulas.push_back(equation(formula.name, formula.equality));
+			}
+			m_bundles.push_back(std::move(bundle));
 		}
-		for (auto& ch : from->children)
+		m_files.clear();
+		m_compilingFile.clear();
+	}
+
+	std::vector<FormulasSystem::RuleSet> FormulasSystem::simplifiers() const
+	{
+		std::vector<RuleSet> result;
+		for (auto& [key, rules] : m_rules)
+			if (!rules.empty()) result.push_back(key);
+		return result;
+	}
+
+	std::optional<std::wstring> FormulasSystem::simplify(const std::wstring& selection,
+		const Variables& locals, const RuleSet& rules) const
+	{
+		auto it = m_rules.find(rules);
+		if (it == m_rules.end()) return {};
+		auto& parser = m_functions.at(rules.functionsPath);
+		auto subject = parser.parse(selection, locals);
+		if (!subject) return {};
+		auto result = Matching(*subject, it->second).simplify();
+		// Preserve the original spelling, grouping and order on ties.
+		auto size = [](auto&& self, const TypedTerm& term) -> size_t {
+			size_t total = 1;
+			for (auto& child : term.arguments) total += self(self, child);
+			return total;
+		};
+		if (size(size, result) >= size(size, *subject)) return selection;
+		auto text = parser.format(result, locals);
+		if (result.type != subject->type || parser.parse(text, locals) != result) return {};
+		return text;
+	}
+
+	std::vector<FileRes> FormulasSystem::findFormulas(const std::wstring& selection, const Variables& locals) const
+	{
+		std::vector<FileRes> results;
+		std::map<std::wstring, std::optional<TypedTerm>> subjects;
+		for (auto& bundle : m_bundles)
 		{
-			NewTrs::Term*& childTerm = to->children.emplace_back(nullptr);
-			toTerm(ch, childTerm, to);
+			auto& parser = m_functions.at(bundle.rules.functionsPath);
+			auto [it, fresh] = subjects.try_emplace(bundle.rules.functionsPath);
+			if (fresh) it->second = parser.parse(selection, locals);
+			if (!it->second) continue;
+			Matching matching(*it->second, m_rules.at(bundle.rules));
+			FileRes file{ bundle.path };
+			for (auto& formula : bundle.formulas)
+			{
+				if (formula.forms.front().type != it->second->type) continue;
+				for (size_t i = 0; i < formula.forms.size(); ++i)
+				{
+					bool found = false;
+					for (auto& values : matching.match(formula.forms[i]))
+					{
+						FormulaRes result{ formula.name, {}, static_cast<int>(i + 1) };
+						for (auto& form : formula.forms)
+						{
+							auto term = substitute(form, values);
+							if (!term) break;
+							auto rendered = parser.format(*term, locals);
+							// Never offer a spelling that would change the term on reparse.
+							if (parser.parse(rendered, locals) != term) break;
+							result.forms.push_back(std::move(rendered));
+						}
+						if (result.forms.size() != formula.forms.size()) continue;
+						file.formulas.push_back(std::move(result));
+						found = true;
+						break;
+					}
+					if (found) break;
+				}
+			}
+			if (!file.formulas.empty()) results.push_back(std::move(file));
 		}
-	}
-
-	void FormulasSystem::toIntermediate(NewTrs::Term* term, std::unique_ptr<TermIntermediate>& intermediate)
-	{
-		intermediate = std::make_unique<TermIntermediate>();
-		//intermediate->label = m_symbolsInv[term->label.back()];
-		intermediate->label = std::wstring(term->label.begin(), term->label.end());
-		for (NewTrs::Term* ch : term->children)
-		{
-			auto& newCh = intermediate->children.emplace_back();
-			toIntermediate(ch, newCh);
-		}
-	}
-
-	void FormulasSystem::substitute(std::unique_ptr<TermIntermediate>& subj,
-		const std::unique_ptr<TermIntermediate>& var, const std::unique_ptr<TermIntermediate>& sub)
-	{
-		//if (subj->isVariable)
-		//{
-		//	if (compare(subj.get(), var.get()))
-		//	{
-		//		subj = copyTermIntermediate(sub);
-		//	}
-		//}
-		//else
-		//{
-		//	for (auto& ch : subj->children)
-		//	{
-		//		substitute(ch, var, sub);
-		//	}
-		//}
-	}
-	std::unique_ptr<NewTrs::Trs> FormulasSystem::createTrs(const std::wstring& trsPath, TermElaborator* transformer)
-	{
-		//auto trsFile = m_trsFiles.find(trsPath);
-		//if (trsFile == m_trsFiles.end())
-		//{
-		//	return {};
-		//}
-		//std::vector<NewTrs::Identity> trsIds;
-
-		//for (auto& trsRule : trsFile->second.rules)
-		//{
-		//	auto copyFrom = copyTermIntermediate(trsRule.from);
-		//	transformer->applyAll(copyFrom);
-		//	NewTrs::Term* termFrom = nullptr;
-		//	toTerm(copyFrom.back(), termFrom);
-
-		//	auto copyTo = copyTermIntermediate(trsRule.to);
-		//	transformer->applyAll(copyTo);
-		//	NewTrs::Term* termTo = nullptr;
-		//	toTerm(copyTo.back(), termTo);
-
-		//	auto& id = trsIds.emplace_back();
-		//	id.lhs = termFrom;
-		//	id.rhs = termTo;
-		//}
-		//auto trs = std::make_unique<NewTrs::Trs>();
-		//trs->setIds(std::move(trsIds));
-		//return trs;
-		return {};
+		return results;
 	}
 }

@@ -24,8 +24,10 @@ public:
 	explicit MeFormulaRes(QObject* parent = nullptr);
 public slots:
 	int partsNum() const;
+	int matchedPart() const;
 public:
-	const TryAlgebraCore::Trs::FormulaRes* m_data = nullptr;
+	TryAlgebraCore::Trs::FormulaRes m_data;
+	QString m_filePath;
 };
 
 class MatrixScalingData : public MeActionData
@@ -62,7 +64,8 @@ public:
 public slots:
 	void update();
 	QList<MeActionSection*> sections() const;
+	QStringList functionFiles() const;
+	QVariantList simplifiers() const;
 private:
 	QList<MeActionSection*> m_sections;
-	std::vector<TryAlgebraCore::Trs::FileRes> foundFormulas;
 };

@@ -37,7 +37,7 @@ void Actions::openDocument(const QUrl& url)
 	docModel->setCurrentDocument(url.toLocalFile());
 }
 
-void Actions::compile()
+QString Actions::compile()
 {
 	//save open documents
 	saveAll();
@@ -49,50 +49,43 @@ void Actions::compile()
 		const QString filePath = QDir(configDir).filePath("keybindings.mdoc");
 		QFile file(filePath);
 
-		if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+		if (file.open(QIODevice::ReadOnly | QIODevice::Text))
 		{
-			qCritical() << "Failed to open file:" << filePath;
-			return;
-		}
-
-		QTextStream stream(&file);
-
-		stream.setEncoding(QStringConverter::Utf8);
-
-
-		QString keyBindingConfig = stream.readAll();
-		AppGlobal::appMod->keyBinding()->setConfiguration(keyBindingConfig.toStdWString());
-	}
-
-	//setup formulas
-	{
-		QString currentFolder = AppGlobal::appMod->projectFolder();
-		QDir projectDir(currentFolder);
-
-		auto filePaths = getMdocFiles(currentFolder);
-		AppGlobal::appMod->formulasSystem()->clear();
-		for (const auto& filePath : filePaths)
-		{
-			QString relativePath = projectDir.relativeFilePath(filePath);
-
-			QFile file(filePath);
-
-			if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
-			{
-				qCritical() << "Failed to open file:" << filePath;
-				return;
-			}
-
 			QTextStream stream(&file);
 			stream.setEncoding(QStringConverter::Utf8);
-
-			QString fileContent = stream.readAll();
-
-			AppGlobal::appMod->formulasSystem()->addFile(fileContent.toStdWString(), relativePath.toStdWString());
+			AppGlobal::appMod->keyBinding()->setConfiguration(stream.readAll().toStdWString());
 		}
-		AppGlobal::appMod->formulasSystem()->compile();
+		else if (file.exists())
+			qWarning() << "Failed to read key bindings:" << filePath;
 	}
 
+	// Publish one complete project snapshot. Working documents contribute only
+	// their live variables, read when the user requests actions.
+	TryAlgebraCore::Trs::FormulasSystem next;
+	try
+	{
+		auto folder = AppGlobal::appMod->projectFolder();
+		QDir project(folder);
+		if (!folder.isEmpty())
+		{
+			for (auto& path : getMdocFiles(folder))
+			{
+				QFile file(path);
+				if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+					return "Cannot read " + path;
+				QTextStream stream(&file);
+				stream.setEncoding(QStringConverter::Utf8);
+				next.addFile(stream.readAll().toStdWString(), project.relativeFilePath(path).toStdWString());
+			}
+		}
+		next.compile();
+		*AppGlobal::appMod->formulasSystem() = std::move(next);
+		return {};
+	}
+	catch (const std::exception& e)
+	{
+		return QString::fromStdWString(next.compilingFile()) + ": " + QString::fromUtf8(e.what());
+	}
 }
 
 void Actions::saveAll()

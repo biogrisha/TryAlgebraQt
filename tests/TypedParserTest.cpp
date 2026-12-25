@@ -81,6 +81,16 @@ namespace
 			auto selection = line.substr(0, arrow);
 			auto expected = line.substr(arrow + 3);
 			auto term = parser.parse(*document(selection), selection);
+			if (term)
+			{
+				if (cases.filename() == "notation-cases.mdoc" && parser.parse(parser.format(*term), {}) != term)
+					throw std::runtime_error("Notation round trip failed at line " + std::to_string(count + 1));
+				auto markup = term->toMdoc();
+				auto rendered = MeParser::parseDocument(markup);
+				if (rendered->getChildren().size() != 1 || (*rendered)[0].getChildren().size() != 2 ||
+					(*rendered)[0].getChTo() != markup.size())
+					throw std::runtime_error("Invalid serialized type annotation");
+			}
 			auto actual = term ? show(*term) + L" : " + typeName(term->type) : L"reject";
 			++count;
 			if (actual != expected)
@@ -104,7 +114,29 @@ try
 	auto parser = grammar(load(dir / "declarations.mdoc"));
 	int failed = run(parser, dir / "expressions.mdoc");
 	failed += run(grammar(load(dir / "priority.mdoc")), dir / "priority-cases.mdoc");
+	auto notation = grammar(load(dir / "notation.mdoc"));
+	using Kind = TypedParser::ParserKind;
+	const std::vector<TypedParser::ParserInfo> expected{
+		{ L"factorial", Kind::Postfix, 4 },
+		{ L"power", Kind::InfixRightAssoc, 5 },
+		{ L"raised", Kind::Postfix, 5 },
+		{ L"slash", Kind::InfixLeftAssoc, 10 },
+		{ L"sin", Kind::Function, 10 },
+		{ L"derivativeX", Kind::Function, 10 },
+		{ L"fraction", Kind::Structured, 10 },
+		{ L"neg", Kind::Prefix, 20 },
+		{ L"add", Kind::InfixLeftAssoc, 30 },
+		{ L"integral", Kind::Context, 40 },
+		{ L"scoped", Kind::Context, 40 },
+		{ L"definite", Kind::Context, 40 }
+	};
+	if (notation.parsers() != expected) throw std::runtime_error("Wrong parser selection or order");
+	failed += run(notation, dir / "notation-cases.mdoc");
 	for (auto invalid : {
+		LR"(f(\tp\{Real\,\vr\uni\{a\}\}) : Real bad 10 right)",
+		LR"(f(\tp\{Real\,\vr\uni\{a\}\},) : Real bad 10)",
+		LR"(\fr\{\tp\{Real\,\vr\uni\{a\}\}\} : Real bad 10)",
+		LR"(\tp\{Real\,\vr\uni\{a\}\}+\tp\{Real\,\vr\uni\{b\}\} : Real bad 10)" L"\n\u2192 bad([a]b)",
 		LR"(\tp\{Real\,\vr\uni\{a\}\} : Real loop 10)",
 		LR"(f(\tp\{Real\,\vr\uni\{a\}\}) : \vr\uni\{T\} unbound 10)",
 		LR"(f(\tp\{Real\,\vr\uni\{a\}\}) : Real 10)" })

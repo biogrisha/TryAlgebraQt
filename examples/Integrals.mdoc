@@ -1,0 +1,30 @@
+$Formulas
+$ImportFunctions lib/Functions.mdoc
+$ImportTrs lib/Matching.mdoc
+
+$$Split a sum
+\ft\∫\{\tp\{Real\,\vr\uni\{b\}\}\,\tp\{Real\,\vr\uni\{a\}\}\}\tp\{Real\,\vr\uni\{f\}\}+\tp\{Real\,\vr\uni\{g\}\} dx = \ft\∫\{\tp\{Real\,\vr\uni\{b\}\}\,\tp\{Real\,\vr\uni\{a\}\}\}\tp\{Real\,\vr\uni\{f\}\} dx+\ft\∫\{\tp\{Real\,\vr\uni\{b\}\}\,\tp\{Real\,\vr\uni\{a\}\}\}\tp\{Real\,\vr\uni\{g\}\} dx
+
+$$Constant factor
+\ft\∫\{\tp\{Real\,\vr\uni\{b\}\}\,\tp\{Real\,\vr\uni\{a\}\}\}\tp\{Real\,\vr\uni\{c\}\}*\tp\{Real\,\vr\uni\{f\}\} dx = \tp\{Real\,\vr\uni\{c\}\}*\ft\∫\{\tp\{Real\,\vr\uni\{b\}\}\,\tp\{Real\,\vr\uni\{a\}\}\}\tp\{Real\,\vr\uni\{f\}\} dx
+
+$$Integral of x
+\ft\∫\{\tp\{Real\,\vr\uni\{b\}\}\,\tp\{Real\,\vr\uni\{a\}\}\}\tp\{Real\,x\} dx = \fr\{\tp\{Real\,\vr\uni\{b\}\}\sup\{\tp\{Real\,2\}\}-\tp\{Real\,\vr\uni\{a\}\}\sup\{\tp\{Real\,2\}\}\,\tp\{Real\,2\}\}
+
+$$Integral of x squared
+\ft\∫\{\tp\{Real\,\vr\uni\{b\}\}\,\tp\{Real\,\vr\uni\{a\}\}\}\tp\{Real\,x\}\sup\{\tp\{Real\,2\}\} dx = \fr\{\tp\{Real\,\vr\uni\{b\}\}\sup\{\tp\{Real\,3\}\}-\tp\{Real\,\vr\uni\{a\}\}\sup\{\tp\{Real\,3\}\}\,\tp\{Real\,3\}\}
+
+$$Integral of sine
+\ft\∫\{\tp\{Real\,\vr\uni\{b\}\}\,\tp\{Real\,\vr\uni\{a\}\}\}sin(\tp\{Real\,x\}) dx = cos(\tp\{Real\,\vr\uni\{a\}\})-cos(\tp\{Real\,\vr\uni\{b\}\})
+
+$$Integral of cosine
+\ft\∫\{\tp\{Real\,\vr\uni\{b\}\}\,\tp\{Real\,\vr\uni\{a\}\}\}cos(\tp\{Real\,x\}) dx = sin(\tp\{Real\,\vr\uni\{b\}\})-sin(\tp\{Real\,\vr\uni\{a\}\})
+
+$$Integral of exp
+\ft\∫\{\tp\{Real\,\vr\uni\{b\}\}\,\tp\{Real\,\vr\uni\{a\}\}\}exp(\tp\{Real\,x\}) dx = exp(\tp\{Real\,\vr\uni\{b\}\})-exp(\tp\{Real\,\vr\uni\{a\}\})
+
+$$Sine times cosine
+\ft\∫\{\tp\{Real\,\vr\uni\{b\}\}\,\tp\{Real\,\vr\uni\{a\}\}\}sin(\tp\{Real\,x\})*cos(\tp\{Real\,x\}) dx = \fr\{sin(\tp\{Real\,\vr\uni\{b\}\})\sup\{\tp\{Real\,2\}\}-sin(\tp\{Real\,\vr\uni\{a\}\})\sup\{\tp\{Real\,2\}\}\,\tp\{Real\,2\}\} = \fr\{cos(\tp\{Real\,\vr\uni\{a\}\})\sup\{\tp\{Real\,2\}\}-cos(\tp\{Real\,\vr\uni\{b\}\})\sup\{\tp\{Real\,2\}\}\,\tp\{Real\,2\}\}
+
+$$Unit interval moment
+\ft\∫\{\tp\{Real\,1\}\,\tp\{Real\,0\}\}\tp\{Real\,x\}\sup\{\tp\{Real\,2\}\} dx = \fr\{\tp\{Real\,1\}\,\tp\{Real\,3\}\}

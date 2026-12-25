@@ -2,8 +2,53 @@
 #include <ApplicationModel.h>
 #include <AppGlobal.h>
 #include <Models/DocumentsModel.h>
+#include <Modules/DocumentTyping.h>
 #include <TRS/PatternMatchingHelpers.h>
 #include <TRS/ElaborationUtils.h>
+
+bool MeActionsControl::annotateTypes(const QString& functionsFile)
+{
+	auto* doc = AppGlobal::appMod->docModel()->currDoc();
+	auto& parsers = AppGlobal::appMod->formulasSystem()->functions();
+	auto it = parsers.find(functionsFile.toStdWString());
+	if (!doc || it == parsers.end()) return false;
+	try
+	{
+		auto locals = DocumentTyping::variables(doc->meDoc()->getText());
+		auto term = it->second.parse(doc->meDoc()->getSelectedText(), locals);
+		if (!term) return false;
+		doc->meDoc()->type(term->toMdoc(), true);
+		return true;
+	}
+	catch (const std::exception& e)
+	{
+		qWarning() << "Cannot annotate selection:" << e.what();
+		return false;
+	}
+}
+
+QString MeActionsControl::simplify(const QString& functionsFile, const QString& trsFile)
+{
+	auto* doc = AppGlobal::appMod->docModel()->currDoc();
+	if (!doc) return tr("Select an expression first.");
+	try
+	{
+		auto* editor = doc->meDoc();
+		auto selected = editor->getSelectedText();
+		auto locals = DocumentTyping::variables(editor->getText());
+		auto result = AppGlobal::appMod->formulasSystem()->simplify(selected, locals,
+			{ functionsFile.toStdWString(), trsFile.toStdWString() });
+		if (!result) return tr("Cannot simplify this selection with %1.").arg(trsFile);
+		if (*result == selected) return tr("No smaller expression found.");
+		editor->type(*result, true);
+		return {};
+	}
+	catch (const std::exception& e)
+	{
+		qWarning() << "Cannot simplify selection:" << e.what();
+		return tr("Cannot simplify this selection.");
+	}
+}
 
 void MeActionsControl::parse(const QString& parserName)
 {
@@ -41,7 +86,9 @@ void MeActionsControl::applyFormula(MeActionData* actionData, int part)
 	if (auto* formulaRes = qobject_cast<MeFormulaRes*>(actionData))
 	{
 		auto* currDoc = AppGlobal::appMod->docModel()->currDoc();
-		currDoc->meDoc()->type(formulaRes->m_data->exprs[part - 1].back(), true);
+		if (!currDoc || currDoc->filePath() != formulaRes->m_filePath ||
+			part < 1 || part > formulaRes->partsNum() || currDoc->meDoc()->getSelectedText().empty()) return;
+		currDoc->meDoc()->type(formulaRes->m_data.forms[part - 1], true);
 	}
 }
 

@@ -87,6 +87,11 @@ add_library(TryAlgebraCore STATIC
 	TRS/FileParser.cpp
 	TRS/OperatorElaborator.h
 	TRS/OperatorElaborator.cpp
+	TRS/TypedSyntax.h
+	TRS/TypedFunctionParsers.cpp
+	TRS/TypedContextParser.cpp
+	TRS/TypedParser.cpp
+	TRS/TypedParser.h
 )
 
 # Set include directories

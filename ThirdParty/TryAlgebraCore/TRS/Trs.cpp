@@ -1,160 +1,170 @@
 #include "Trs.h"
 #include <iostream>
-#include <chrono>
+#include <algorithm>
+#include <limits>
+#include <queue>
 namespace NewTrs
 {
+	// A small DAG can denote an exponentially large spelling. Count the already
+	// interned children by their cached size before constructing a new string key.
+	static bool fitsRewrite(const Term* term, size_t& remaining)
+	{
+		auto cost = term->stored ? term->termString.size() : term->label.size() + term->children.size() + 24;
+		if (cost > remaining) return false;
+		remaining -= cost;
+		if (!term->stored)
+			for (auto* child : term->children)
+				if (!fitsRewrite(child, remaining)) return false;
+		return true;
+	}
+
 	std::vector<std::unordered_map<Term*, Term*>> Trs::run(Term* pat)
 	{
-		std::system("cls");
 		std::unordered_set<Term*> variables;
-		std::map<std::vector<int>, int> patVariablesOrder;
-
 		markPatternNodes(pat);
 		generateTermStr(pat);
 		compact(pat, StorageType::Pattern);
 		initCompOrder(pat);
 		collectVariables(pat, variables);
-		patVariablesOrder = setupVariablesOrder(pat);
+		const auto order = setupVariablesOrder(pat);
 
-		struct NewIdentity
+		for (;;)
 		{
-			Term* lhs = nullptr;
-			Term* rhs = nullptr;
-		};
-
-		auto start = std::chrono::high_resolution_clock::now();
-		while (true)
-		{
-			std::cout << m_saturationStorage.size() << "\n";
-			std::vector<NewIdentity> newIdentities;
 			std::unordered_set<Term*> fails;
-			Matcher matcher(patVariablesOrder, fails);
-			if (matcher.match(pat, m_subj))
+			Matcher query(order, fails);
+			if (query.match(pat, m_subj))
 			{
-				std::cout << "SUCCEDED\n";
-				auto end = std::chrono::high_resolution_clock::now();
-
-				auto duration =
-					std::chrono::duration<double, std::milli>(end - start);
-
-				std::cout << duration.count() << " ms\n";
-				std::vector<std::unordered_map<Term*, Term*>> res;
-				matcher.genSub([&, this]()
-					{
-						std::cout << "===solution===\n";
-						Trs::printVars(pat);
-						auto& map = res.emplace_back();
-						for (Term* var : variables)
-						{
-							map[var] = var->capture;
-						}
-					});
-
-				return res;
+				std::vector<std::unordered_map<Term*, Term*>> results;
+				query.genSub([&] {
+					auto& solution = results.emplace_back();
+					for (auto* variable : variables) solution.emplace(variable, variable->capture);
+				});
+				if (!results.empty()) return results;
 			}
+			if (!saturateRound()) return {};
+		}
+	}
 
+	void Trs::saturate()
+	{
+		while (saturateRound()) {}
+	}
+
+	bool Trs::saturateRound()
+	{
+		constexpr size_t maxTerms = 5000;
+		constexpr size_t maxRounds = 64;
+		std::unordered_set<Term*> fails;
+		if (m_ids.empty() || m_saturated || m_rounds >= maxRounds || storageSize() >= maxTerms) return false;
+		++m_rounds;
+
+		// Explore subject subterms too: even a ground pattern can differ only
+		// below the root. Collect rewrites before mutating any equivalence class.
+		std::vector<Term*> pending{ m_subj };
+		std::unordered_set<Term*> visited;
+		std::vector<std::pair<Term*, Term*>> rewrites;
+		while (!pending.empty() && rewrites.size() < maxTerms)
+		{
+			auto* subject = find(pending.back());
+			pending.pop_back();
+			if (!visited.insert(subject).second) continue;
+			for (auto* rep : subject->eReps)
+				pending.insert(pending.end(), rep->children.begin(), rep->children.end());
 			for (auto& id : m_ids)
 			{
 				Matcher matcher(id.variablesOrder, fails);
-				if (matcher.match(id.lhs, m_subj))
-				{
-					matcher.genSub([this, &newIdentities, &id]()
-						{
-							Term* newTerm = nullptr;
-							Trs::rewrite(id.rhs, newTerm);
-							newIdentities.emplace_back(m_subj, newTerm);
-							/*std::cout << "===";
-							std::cout << id.lhs->termString << "->" << trm->termString << "\n";
-							Trs::printVars(id.lhs);*/
-						});
-				}
+				if (!matcher.match(id.lhs, subject)) continue;
+				matcher.genSub([&] {
+					if (rewrites.size() >= maxTerms) return;
+					Term* rhs = nullptr;
+					rewrite(id.rhs, rhs);
+					rewrites.emplace_back(subject, rhs);
+				});
 			}
-
-			std::unordered_set<Term*> intersection = fails;
-			while (!intersection.empty())
-			{
-				std::unordered_set<Term*> fails2;
-				for (Term* t : intersection)
-				{
-					for (auto& id : m_ids)
-					{
-						Matcher matcher(id.variablesOrder, fails2);
-						if (matcher.match(id.lhs, t))
-						{
-							matcher.genSub([this, &newIdentities, &id, t]()
-								{
-									Term* newTerm = nullptr;
-									Trs::rewrite(id.rhs, newTerm);
-									newIdentities.emplace_back(t, newTerm);
-									/*std::cout << "===";
-									std::cout << id.lhs->termString << "->" << trm->termString << "\n";
-									Trs::printVars(id.lhs);*/
-								});
-						}
-					}
-				}
-				intersection.clear();
-				for (Term* x : fails2)
-				{
-					if (!fails.contains(x))
-						intersection.insert(x);
-				}
-				fails.merge(fails2);
-			}
-			int strSize = storageSize();
-			for (auto& newId : newIdentities)
-			{
-				generateTermStr(newId.rhs);
-				updateCongruence(newId.rhs, StorageType::Saturation);
-				setupParent(newId.rhs);
-				if (find(newId.lhs) != find(newId.rhs))
-				{
-					merge(newId.lhs, newId.rhs);
-					if (storageSize() > 5000)
-					{
-						//max storage
-						//last try to solve
-						Matcher matcher(patVariablesOrder, fails);
-						if (matcher.match(pat, m_subj))
-						{
-							std::cout << "SUCCEDED\n";
-							auto end = std::chrono::high_resolution_clock::now();
-
-							auto duration =
-								std::chrono::duration<double, std::milli>(end - start);
-
-							std::cout << duration.count() << " ms\n";
-							std::vector<std::unordered_map<Term*, Term*>> res;
-							matcher.genSub([&, this]()
-								{
-									std::cout << "===solution===\n";
-									Trs::printVars(pat);
-									auto& map = res.emplace_back();
-									for (Term* var : variables)
-									{
-										map[var] = var->capture;
-									}
-								});
-
-							return res;
-						}
-						return {};
-					}
-				}
-			}
-			if (storageSize() == strSize)
-			{
-				return {};
-			}
-
-
 		}
-		return {};
+		bool changed = false;
+		for (auto& [lhs, rhs] : rewrites)
+		{
+			size_t remaining = 16384;
+			if (storageSize() >= maxTerms || !fitsRewrite(rhs, remaining))
+			{
+				deleteRec(rhs);
+				continue;
+			}
+			generateTermStr(rhs);
+			updateCongruence(rhs, StorageType::Saturation);
+			setupParent(rhs);
+			if (find(lhs) != find(rhs))
+			{
+				merge(lhs, rhs);
+				changed = true;
+			}
+		}
+		if (!changed)
+		{
+			m_saturated = true;
+			return false;
+		}
+		return true;
+	}
 
+	Trs::Extraction Trs::extractSmallest() const
+	{
+		// Give original nodes priority on equal costs, including when a child
+		// simplifies but the parent also has a commuted representation.
+		std::vector<Term*> nodes;
+		std::unordered_set<Term*> seen, classes;
+		auto appendTree = [&](Term* root) {
+			if (!seen.insert(root).second) return;
+			size_t start = nodes.size();
+			nodes.push_back(root);
+			for (size_t i = start; i < nodes.size(); ++i)
+				for (auto* child : nodes[i]->children)
+					if (seen.insert(child).second) nodes.push_back(child);
+		};
+		appendTree(m_subj);
+		for (size_t i = 0; i < nodes.size(); ++i)
+		{
+			auto* group = find(nodes[i]);
+			if (classes.insert(group).second)
+				for (auto* rep : group->eReps) appendTree(rep);
+		}
+
+		// Count occurrences, not distinct children: f(x,x) pays for x twice.
+		using Candidate = std::pair<size_t, size_t>; // tree size, node index
+		std::priority_queue<Candidate, std::vector<Candidate>, std::greater<>> ready;
+		std::unordered_map<Term*, std::vector<size_t>> parents;
+		std::vector<size_t> pending(nodes.size()), cost(nodes.size(), 1);
+		for (size_t i = 0; i < nodes.size(); ++i)
+		{
+			pending[i] = nodes[i]->children.size();
+			if (!pending[i]) ready.emplace(1, i);
+			for (auto* child : nodes[i]->children) parents[find(child)].push_back(i);
+		}
+
+		// Each parent costs strictly more than each child. The first ready
+		// node popped for a class is optimal and cannot depend on itself.
+		Extraction best;
+		while (!ready.empty())
+		{
+			auto [size, i] = ready.top();
+			ready.pop();
+			auto* group = find(nodes[i]);
+			if (!best.emplace(group, nodes[i]).second) continue;
+			for (auto parent : parents[group])
+			{
+				if (size > std::numeric_limits<size_t>::max() - cost[parent]) continue;
+				cost[parent] += size;
+				if (--pending[parent] == 0) ready.emplace(cost[parent], parent);
+			}
+		}
+		return best;
 	}
 
 	void Trs::setIds(std::vector<Identity>&& ids)
 	{
+		m_saturated = false;
+		m_rounds = 0;
 		m_ids = std::move(ids);
 		for (auto& id : m_ids)
 		{
@@ -176,14 +186,17 @@ namespace NewTrs
 
 	void Trs::setSubj(Term* subj)
 	{
+		m_saturated = false;
+		m_rounds = 0;
 		generateTermStr(subj);
 		compact(subj, StorageType::Saturation);
 		m_subj = subj;
+		setupParent(m_subj);
 	}
 
 	bool Trs::cong(Term* t1, Term* t2)
 	{
-		if (t1->label != t2->label)
+		if (t1->label != t2->label || t1->sort != t2->sort || t1->children.size() != t2->children.size())
 		{
 			return false;
 		}
@@ -278,6 +291,14 @@ namespace NewTrs
 		{
 			return;
 		}
+		// A ground query can arrive after a previous query merged its children.
+		// Intern it modulo congruence, including ground fragments of open patterns.
+		if (!t->isPat && storageType == StorageType::Pattern)
+		{
+			updateCongruence(t, storageType);
+			setupParent(t);
+			return;
+		}
 		auto [storedTerm, inserted] = addToStorage(t, storageType);
 		if (!inserted)
 		{
@@ -301,7 +322,7 @@ namespace NewTrs
 	{
 		if (parent)
 		{
-			find(t)->parents.insert(parent);
+			if (!find(t)->parents.insert(parent).second) return;
 		}
 		for (Term* ch : t->children)
 		{
@@ -365,6 +386,7 @@ namespace NewTrs
 		}
 		res = new Term;
 		res->label = t->label;
+		res->sort = t->sort;
 		res->eRep = res;
 		res->eReps.push_back(res);
 
@@ -426,20 +448,8 @@ namespace NewTrs
 		{
 			return false;
 		}
-		bool createdNewTerm = false;
 		for (Term*& ch : t->children)
-		{
-			if (updateCongruence(ch, storageType))
-			{
-				t->stored = true;
-				addToStorage(t, storageType);
-				createdNewTerm = true;
-			}
-		}
-		if (createdNewTerm)
-		{
-			return true;
-		}
+			updateCongruence(ch, storageType);
 
 		auto found = findInStorage(t->termString);
 		if (found)
@@ -471,13 +481,13 @@ namespace NewTrs
 		return true;
 	}
 
-	inline void Trs::generateTermStr(Term* t)
+	void Trs::generateTermStr(Term* t)
 	{
 		if (!t->termString.empty())
 		{
 			return;
 		}
-		t->termString = t->label;
+		t->termString = t->sort ? (std::to_string(t->sort) + ":" + t->label) : t->label;
 		if (t->children.empty())
 		{
 			return;
@@ -591,6 +601,7 @@ namespace NewTrs
 
 	bool Matcher::match(Term* pat, Term* subj, int pos)
 	{
+		if (pat->sort != subj->sort) return false;
 		m_path.posPath.push_back(pos);
 		m_path.repPath.push_back(0);
 		if (!pat->isPat)
@@ -617,7 +628,7 @@ namespace NewTrs
 		bool repSucceded = false;
 		for (auto* rep : reps)
 		{
-			if (rep->cong || pat->label != rep->label)
+			if (rep->cong || pat->label != rep->label || pat->children.size() != rep->children.size())
 			{
 				continue;
 			}
@@ -654,6 +665,8 @@ namespace NewTrs
 			newSub.var = var;
 			return true;
 		}
+		// A later occurrence can constrain any of the compatible branches.
+		bool added = false;
 		for (auto& next : sub->next)
 		{
 			if (!pathsCompatible(next.path, path))
@@ -666,12 +679,9 @@ namespace NewTrs
 				m_fails.insert(subj);
 				continue;
 			}
-			if (addSub(&next, path, var, subj, id - 1))
-			{
-				return true;
-			}
+			added |= addSub(&next, path, var, subj, id - 1);
 		}
-		return false;
+		return added;
 	}
 
 	bool Matcher::pathsCompatible(const Path& p1, const Path& p2)
@@ -716,7 +726,8 @@ namespace NewTrs
 
 	void Matcher::genSub(const std::function<void()>& callback)
 	{
-		genSub(&m_subRoot, callback);
+		if (m_variablesOrder.empty()) callback();
+		else genSub(&m_subRoot, callback);
 	}
 
 }

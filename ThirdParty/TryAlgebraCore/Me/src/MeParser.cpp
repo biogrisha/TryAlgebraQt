@@ -1,4 +1,5 @@
 #include <Me/include/MeParser.h>
+#include <stdexcept>
 #include <Me/include/MeCharacter.h>
 #include <Me/include/MeContainer.h>
 #include <Me/include/MeBlock.h>
@@ -124,6 +125,18 @@ namespace TryAlgebraCore
 		return true;
 	}
 
+	std::unique_ptr<MeContainer> MeParser::parseDocument(const std::wstring& text)
+	{
+		TextBuffer buffer;
+		buffer.insert(text, 0);
+		MeParser parser(buffer, 0);
+		auto root = MyRTTI::MakeTypedUnique<MeContainer>();
+		parser.m_parent = root.get();
+		if (parser.parse(false) != ParsingResult::end)
+			throw std::invalid_argument("Unexpected field separator in .mdoc");
+		return root;
+	}
+
 	MeParser::ParsingResult MeParser::parse(bool parse_one_line)
 	{
 		m_parent->setChTo(m_it.getChId());
@@ -185,11 +198,12 @@ namespace TryAlgebraCore
 		size_t ch_from = m_it.getChId() - 1;
 		while (true)
 		{
+			if (m_it.isEnd()) throw std::invalid_argument("Unterminated .mdoc element");
 			wchar_t ch = m_it.next();
 			if (ch == L'\\')
 			{
 				auto new_me = make(me_name);
-				assert(new_me);
+				if (!new_me || m_it.isEnd()) throw std::invalid_argument("Invalid .mdoc element");
 				m_current = new_me.get();
 				m_parent->addChild(std::move(new_me));
 				m_current->setChFrom(ch_from);
@@ -222,6 +236,7 @@ namespace TryAlgebraCore
 		std::wstring str;
 		while (true)
 		{
+			if (m_it.isEnd()) throw std::invalid_argument("Unterminated .mdoc metadata");
 			wchar_t ch = m_it.next();
 			if (ch == L'\\')
 			{
@@ -258,7 +273,9 @@ namespace TryAlgebraCore
 			cont->setParent(current);
 			m_parent = cont.get();
 			current->addChild(std::move(cont));
-			if (parse(false) == ParsingResult::end_children)
+			auto result = parse(false);
+			if (result == ParsingResult::end) throw std::invalid_argument("Unclosed .mdoc element");
+			if (result == ParsingResult::end_children)
 			{
 				break;
 			}

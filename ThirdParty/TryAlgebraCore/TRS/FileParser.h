@@ -7,16 +7,16 @@
 
 namespace TryAlgebraCore::Trs
 {
+	struct FunctionsFile
+	{
+		std::wstring filePath;
+		std::wstring declarations;
+	};
+
 	struct Formula
 	{
 		std::wstring name;
-		std::vector<std::vector<std::unique_ptr<TermIntermediate>>> equality;
-	};
-
-	struct RewritingRuleRaw
-	{
-		std::vector<std::unique_ptr<TermIntermediate>> from;
-		std::vector<std::unique_ptr<TermIntermediate>> to;
+		std::vector<std::wstring> equality;
 	};
 
 	struct FormulasFile
@@ -24,7 +24,6 @@ namespace TryAlgebraCore::Trs
 		std::wstring filePath;
 		std::wstring parserFilePath;
 		std::wstring trsFilePath;
-		//formulas - formula - terms sequence
 		std::vector<Formula> formulas;
 	};
 
@@ -37,20 +36,18 @@ namespace TryAlgebraCore::Trs
 	struct TrsFile
 	{
 		std::wstring filePath;
-		std::vector<RewritingRuleRaw> rules;
+		std::vector<std::pair<std::wstring, std::wstring>> rules;
 	};
+
+	using ProjectFile = std::variant<FunctionsFile, FormulasFile, ParserFile, TrsFile, std::monostate>;
 
 	class FileParser
 	{
 	public:
-		std::variant<FormulasFile, ParserFile, TrsFile, std::monostate> parse(const std::wstring& string, const std::wstring& filePath);
+		ProjectFile parse(const std::wstring& string, const std::wstring& filePath);
 	private:
 		std::optional<ParserFile> handleParserFile();
-		std::optional<FormulasFile> handleFormulasFile();
-		std::optional<TrsFile> handleTrsFile();
 		bool waitToken(const std::wstring& token);
-		std::vector<RewritingRuleRaw> parseRewritingRules(const std::wstring_view& str);
-		std::vector<std::vector<std::unique_ptr<TermIntermediate>>> parseFormula(const std::wstring_view& str);
 		std::wstring_view m_str;
 		int m_pos = 0;
 	};

@@ -22,6 +22,8 @@ namespace TryAlgebraCore
 	public:
 		MeParser(const TextBuffer& text_buffer, int line_num);
 		bool parseLine(MeBase* container);
+		// Read a complete input, rejecting unbalanced top-level field delimiters.
+		static std::unique_ptr<MeContainer> parseDocument(const std::wstring& text);
 	private:
 		ParsingResult parse(bool parse_one_line);
 		void consumeMe();

@@ -94,11 +94,75 @@ Rectangle {
 
                     width: sectionDelegate.width
                     height: item ? item.implicitHeight : 0
-                    sourceComponent: actionData.type() === "termElaborator"
-                        ? parserAction
-                        : actionData.type() === "formula"
-                            ? formulaAction
-                            : actionData.type() === "matrix" ? matrixAction : null
+                    sourceComponent: {
+                        switch (actionData.type()) {
+                        case "simplify":
+                        case "annotateTypes": return expressionAction
+                        case "termElaborator": return parserAction
+                        case "formula": return formulaAction
+                        case "matrix": return matrixAction
+                        default: return null
+                        }
+                    }
+
+                    Component {
+                        id: expressionAction
+
+                        Column {
+                            id: expressionItem
+                            width: actionLoader.width
+                            readonly property bool simplify: actionLoader.actionData.type() === "simplify"
+                            readonly property var choices: simplify
+                                ? meActionsModel.simplifiers() : meActionsModel.functionFiles()
+                            readonly property bool direct: simplify && choices.length === 1
+
+                            function apply(choice, button) {
+                                let error = ""
+                                if (simplify)
+                                    error = meActionsControl.simplify(choice.functions, choice.trs)
+                                else if (!meActionsControl.annotateTypes(choice))
+                                    error = qsTr("Cannot type this selection with %1.").arg(choice)
+                                if (error.length)
+                                    button.ToolTip.show(error, 4500)
+                                else
+                                    root.visible = false
+                            }
+
+                            Button {
+                                id: expressionButton
+                                width: parent.width
+                                height: 34
+                                text: actionLoader.actionData.name()
+                                checkable: !expressionItem.direct
+                                font.pixelSize: 12
+                                onClicked: {
+                                    if (expressionItem.direct)
+                                        expressionItem.apply(expressionItem.choices[0], this)
+                                }
+                                contentItem: Text {
+                                    text: expressionButton.text + (expressionItem.direct ? ""
+                                        : expressionButton.checked ? "  ▴" : "  ▾")
+                                    font: expressionButton.font
+                                    color: "#282828"
+                                    verticalAlignment: Text.AlignVCenter
+                                    horizontalAlignment: Text.AlignHCenter
+                                }
+                            }
+                            Repeater {
+                                model: expressionButton.checked ? expressionItem.choices : []
+                                delegate: Button {
+                                    required property var modelData
+                                    width: actionLoader.width
+                                    height: 32
+                                    text: expressionItem.simplify
+                                        ? modelData.trs + " (" + modelData.functions + ")" : modelData
+                                    font.pixelSize: 12
+                                    flat: true
+                                    onClicked: expressionItem.apply(modelData, this)
+                                }
+                            }
+                        }
+                    }
 
                     Component {
                         id: matrixAction
@@ -314,7 +378,7 @@ Rectangle {
                         Rectangle {
                             id: formulaItem
 
-                            property int currentPart: 1
+                            property int currentPart: actionLoader.actionData.matchedPart()
                             readonly property int partCount: actionLoader.actionData.partsNum()
 
                             width: actionLoader.width
@@ -358,7 +422,8 @@ Rectangle {
 
                                     onClicked: {
                                         root.selectedFormula = actionLoader.actionData
-                                        meActionsControl.applyFormula(actionLoader.actionData, currentPart)
+                                        formulaItem.currentPart = formulaItem.currentPart % formulaItem.partCount + 1
+                                        meActionsControl.applyFormula(actionLoader.actionData, formulaItem.currentPart)
                                     }
                                 }
 
@@ -375,7 +440,7 @@ Rectangle {
                                         formulaItem.currentPart = formulaItem.currentPart > 1
                                             ? formulaItem.currentPart - 1
                                             : formulaItem.partCount
-                                        meActionsControl.applyFormula(actionLoader.actionData, currentPart)
+                                        meActionsControl.applyFormula(actionLoader.actionData, formulaItem.currentPart)
                                     }
                                 }
 
@@ -405,7 +470,7 @@ Rectangle {
                                             < formulaItem.partCount
                                             ? formulaItem.currentPart + 1
                                             : 1
-                                        meActionsControl.applyFormula(actionLoader.actionData, currentPart)
+                                        meActionsControl.applyFormula(actionLoader.actionData, formulaItem.currentPart)
                                     }
                                 }
                             }

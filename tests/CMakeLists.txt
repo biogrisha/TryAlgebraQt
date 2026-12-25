@@ -30,13 +30,18 @@ target_link_libraries(TryAlgebraTest
     Qt6::Core
 )
 
-# Keep the experimental reducer independent of the application and its plugins.
-add_library(TypedParser STATIC
-    ../ThirdParty/TryAlgebraCore/TRS/TypedParser.cpp
-    ../ThirdParty/TryAlgebraCore/TRS/TypedParser.h
-)
-target_link_libraries(TypedParser PUBLIC TryAlgebraCore)
+add_executable(TrsTest TrsTest.cpp)
+target_link_libraries(TrsTest PRIVATE TryAlgebraCore)
+add_test(NAME Trs COMMAND TrsTest)
 
 add_executable(TypedParserTest TypedParserTest.cpp)
-target_link_libraries(TypedParserTest PRIVATE TypedParser)
+target_link_libraries(TypedParserTest PRIVATE TryAlgebraCore)
 add_test(NAME TypedParser COMMAND TypedParserTest "${CMAKE_CURRENT_SOURCE_DIR}/typed")
+
+add_executable(TypeAnnotationTest TypeAnnotationTest.cpp)
+target_link_libraries(TypeAnnotationTest PRIVATE Applicationplugin Application Qt6::Quick)
+add_test(NAME TypeAnnotation COMMAND TypeAnnotationTest -platform offscreen)
+if(WIN32)
+    set_tests_properties(TypeAnnotation PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+endif()

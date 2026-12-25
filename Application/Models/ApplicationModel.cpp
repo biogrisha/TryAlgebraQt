@@ -70,6 +70,8 @@ QString ApplicationModel::projectFolder() const
 
 void ApplicationModel::setCurrentFolder(QString currentFolder)
 {
+	if (currentFolder != m_projectFolder)
+		m_formulasSystem.clear();
 	m_projectFolder = std::move(currentFolder);
 	m_fileSystemRootIndex = m_fileSystemModel->setRootPath(m_projectFolder);
 	QSettings settings;

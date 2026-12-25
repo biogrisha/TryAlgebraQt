@@ -20,5 +20,5 @@ public slots:
 	void saveDocument();
 	void saveAllDocuments();
 	void openBindings() const;
-	void compile() const;
+	QString compile() const;
 };

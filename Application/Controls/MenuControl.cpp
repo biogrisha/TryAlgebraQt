@@ -110,7 +110,7 @@ void MenuControl::openBindings() const
 	docModel->setCurrentDocument(filePath);
 }
 
-void MenuControl::compile() const
+QString MenuControl::compile() const
 {
-	Actions::compile();
+	return Actions::compile();
 }

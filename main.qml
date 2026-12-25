@@ -116,7 +116,11 @@ Item {
         }
 
         onClicked: {
-            menuControl.compile()
+            const error = menuControl.compile()
+            if (error.length)
+                ToolTip.show(qsTr("Compile failed. %1").arg(error), 6500)
+            else
+                ToolTip.hide()
         }
     }
 

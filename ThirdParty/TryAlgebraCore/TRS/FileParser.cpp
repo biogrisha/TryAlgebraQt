@@ -1,5 +1,10 @@
 #include "FileParser.h"
-#include "TokenMatcher.h"
+#include <Me/include/MeParser.h>
+#include <Me/include/MeContainer.h>
+#include <filesystem>
+#include <sstream>
+#include <stdexcept>
+#include <algorithm>
 #include <unordered_set>
 #include <Me/include/MeCharacter.h>
 #include <Me/include/MeGlobals.h>
@@ -122,46 +127,126 @@ namespace TryAlgebraCore::Trs
 		}
 
 	}
-	std::variant<FormulasFile, ParserFile, TrsFile, std::monostate> FileParser::parse(const std::wstring& string, const std::wstring& filePath)
+	namespace
 	{
-		m_str = std::wstring_view(string);
-		TokenMatcher tokenMatcher({
-			Tokens::Parser,
-			Tokens::Formulas,
-			Tokens::Trs,
-			});
-
-		m_pos = 0;
-
-		if (auto match = tokenMatcher.findNext(string, m_pos))
+		std::vector<std::wstring> equality(const std::wstring& text)
 		{
-			auto token = tokenMatcher.tokens()[match.value().tokenIndex];
-			if (token == Tokens::Parser)
+			// A limit such as x=0 inside an editor element isn't an equality separator.
+			auto root = MeParser::parseDocument(text);
+			std::vector<std::wstring> parts;
+			size_t start = 0;
+			auto part = [&](size_t end) {
+				auto value = text.substr(start, end - start);
+				trim(value);
+				if (value.empty()) throw std::invalid_argument("Empty side of equality");
+				parts.push_back(std::move(value));
+			};
+			for (auto& child : root->getChildren())
 			{
-				if (auto parserFile = handleParserFile())
-				{
-					parserFile.value().filePath = filePath;
-					return std::move(parserFile.value());
-				}
+				auto i = child->getChFrom();
+				if (text[i] != L'=' && text[i] != L'\u2192') continue;
+				part(i);
+				start = child->getChTo();
 			}
-			else if (token == Tokens::Formulas)
+			part(text.size());
+			if (parts.size() < 2) throw std::invalid_argument("Expected an equality");
+			return parts;
+		}
+
+		std::wstring projectPath(std::wstring text)
+		{
+			trim(text);
+			std::replace(text.begin(), text.end(), L'\\', L'/');
+			auto path = std::filesystem::path(text).lexically_normal();
+			if (text.empty() || path.has_root_path() || *path.begin() == L"..")
+				throw std::invalid_argument("Expected a project-relative import");
+			return path.generic_wstring();
+		}
+	}
+
+	ProjectFile FileParser::parse(const std::wstring& text, const std::wstring& path)
+	{
+		std::wistringstream stream(text);
+		auto nextLine = [&]() {
+			std::wstring line;
+			while (std::getline(stream, line))
 			{
-				if (auto formulaFile = handleFormulasFile())
-				{
-					formulaFile.value().filePath = filePath;
-					return std::move(formulaFile.value());
-				}
+				trim(line);
+				if (!line.empty()) return line;
 			}
-			else if (token == Tokens::Trs)
+			return std::wstring{};
+		};
+		const auto header = nextLine();
+		if (header == Tokens::Parser)
+		{
+			m_str = text;
+			m_pos = 0;
+			if (auto file = handleParserFile())
 			{
-				if (auto trsFile = handleTrsFile())
+				file->filePath = path;
+				return std::move(*file);
+			}
+			return std::monostate{};
+		}
+		if (header != L"$Functions" && header != Tokens::Trs && header != L"$TRS" && header != Tokens::Formulas)
+			return std::monostate{};
+
+		FunctionsFile functions{ path };
+		TrsFile trs{ path };
+		FormulasFile formulas{ path };
+		std::wstring name, equation;
+		auto finish = [&] {
+			if (!name.empty()) formulas.formulas.push_back({ name, equality(equation) });
+			name.clear();
+			equation.clear();
+		};
+		for (;;)
+		{
+			auto line = nextLine();
+			if (line.empty()) break;
+			if (line.starts_with(L"$Import"))
+			{
+				if (header != Tokens::Formulas || !name.empty())
+					throw std::invalid_argument("Imports belong in the $Formulas header");
+				auto pos = line.find_first_of(L" \t");
+				auto directive = line.substr(0, pos);
+				auto target = projectPath(pos == line.npos ? nextLine() : line.substr(pos));
+				if ((directive == Tokens::ImportParser || directive == L"$ImportFunctions") && formulas.parserFilePath.empty())
+					formulas.parserFilePath = target;
+				else if ((directive == Tokens::ImportTrs || directive == L"$ImportTRS") && formulas.trsFilePath.empty())
+					formulas.trsFilePath = target;
+				else throw std::invalid_argument("Unknown or duplicate formula import");
+			}
+			else if (header == L"$Functions")
+				functions.declarations += line + L'\n';
+			else if (header == Tokens::Formulas)
+			{
+				if (line.starts_with(Tokens::FormulaStart))
 				{
-					trsFile.value().filePath = filePath;
-					return std::move(trsFile.value());
+					finish();
+					name = line.substr(2);
+					trim(name);
+					if (name.empty()) throw std::invalid_argument("Expected a name after $$");
 				}
+				else if (name.empty())
+					throw std::invalid_argument("Expected $$ followed by a formula name. Annotate variables inline.");
+				else equation += line + L' ';
+			}
+			else if (line.find(L':') != line.npos)
+				throw std::invalid_argument("Annotate variables inline in TRS rules");
+			else
+			{
+				auto sides = equality(line);
+				if (sides.size() != 2) throw std::invalid_argument("Expected one rewrite per line");
+				trs.rules.emplace_back(std::move(sides[0]), std::move(sides[1]));
 			}
 		}
-		return std::monostate{};
+		if (header == L"$Functions") return functions;
+		if (header != Tokens::Formulas) return trs;
+		finish();
+		if (formulas.parserFilePath.empty() || formulas.trsFilePath.empty())
+			throw std::invalid_argument("Expected $ImportFunctions and $ImportTrs");
+		return formulas;
 	}
 
 	std::optional<ParserFile> FileParser::handleParserFile()
@@ -231,86 +316,6 @@ namespace TryAlgebraCore::Trs
 		return res;
 	}
 
-	std::optional<FormulasFile> FileParser::handleFormulasFile()
-	{
-		FormulasFile res;
-		if (!waitToken(Tokens::ImportParser))
-		{
-			return std::nullopt;
-		}
-		{
-			//handle parser path
-			int from = m_pos;
-			if (waitToken(L"\n"))
-			{
-				--m_pos;
-			}
-			res.parserFilePath = m_str.substr(from, m_pos - from);
-			trim(res.parserFilePath);
-		}
-
-		if (!waitToken(Tokens::ImportTrs))
-		{
-			return std::nullopt;
-		}
-		{
-			//handle trs path
-			int from = m_pos;
-			if (waitToken(L"\n"))
-			{
-				--m_pos;
-			}
-			res.trsFilePath = m_str.substr(from, m_pos - from);
-			trim(res.trsFilePath);
-		}
-
-		if (!waitToken(Tokens::FormulaStart))
-		{
-			return std::nullopt;
-		}
-		while (true)
-		{
-			int from = m_pos;
-			std::wstring name;
-			for (; m_pos < m_str.size(); ++m_pos)
-			{
-				if (m_str[m_pos] == L'\n')
-				{
-					name.insert(name.begin(), m_str.begin() + from, m_str.begin() + m_pos);
-					++m_pos;
-					break;
-				}
-			}
-			from = m_pos;
-			bool hasNext = waitToken(Tokens::FormulaStart);
-			int size = hasNext ? m_pos - from - std::wstring(Tokens::FormulaStart).size() : m_pos - from;
-			auto equality = parseFormula(m_str.substr(from, size));
-			if (!equality.empty())
-			{
-				auto& formula = res.formulas.emplace_back();
-				formula.equality = std::move(equality);
-				formula.name = std::move(name);
-			}
-			if (!hasNext)
-			{
-				break;
-			}
-		}
-		return res;
-	}
-
-	std::optional<TrsFile> FileParser::handleTrsFile()
-	{
-		auto rules = parseRewritingRules(m_str.substr(m_pos, m_str.size() - m_pos));
-		if (rules.empty())
-		{
-			return std::nullopt;
-		}
-		TrsFile res;
-		res.rules = std::move(rules);
-		return res;
-	}
-
 	bool FileParser::waitToken(const std::wstring& token)
 	{
 		int progress = 0;
@@ -333,87 +338,6 @@ namespace TryAlgebraCore::Trs
 			}
 		}
 		return progress == token.size();
-	}
-
-	std::vector<RewritingRuleRaw> FileParser::parseRewritingRules(const std::wstring_view& str)
-	{
-		std::vector<RewritingRuleRaw> res;
-		auto terms = parseToTermIntermediate(str);
-
-		RewritingRuleRaw currentRule;
-		bool isFrom = true;
-		for (auto& term : terms)
-		{
-			if (term->label == L"\n")
-			{
-				if (!currentRule.from.empty() && !currentRule.to.empty())
-				{
-					res.push_back(std::move(currentRule));
-				}
-				isFrom = true;
-				currentRule = {};
-				continue;
-			}
-
-			if (term->label == L" ")
-			{
-				continue;
-			}
-
-			if (term->label == L"=")
-			{
-				isFrom = false;
-				continue;
-			}
-			if (isFrom)
-			{
-				currentRule.from.push_back(std::move(term));
-			}
-			else
-			{
-				currentRule.to.push_back(std::move(term));
-			}
-		}
-		if (!currentRule.from.empty() && !currentRule.to.empty())
-		{
-			res.push_back(std::move(currentRule));
-		}
-		return res;
-	}
-
-	std::vector<std::vector<std::unique_ptr<TermIntermediate>>> FileParser::parseFormula(const std::wstring_view& str)
-	{
-		std::unordered_set<std::wstring> clear = {
-			L"\n",
-			L" "
-		};
-		auto terms = parseToTermIntermediate(str);
-		std::vector<std::vector<std::unique_ptr<TermIntermediate>>> res;
-		std::vector<std::unique_ptr<TermIntermediate>> sequence;
-		for (auto& term : terms)
-		{
-			if (clear.contains(term->label))
-			{
-				continue;
-			}
-			if (term->label == L"=")
-			{
-				if (sequence.empty())
-				{
-					return {};
-				}
-				res.push_back(std::move(sequence));
-				sequence.clear();
-				continue;
-			}
-			sequence.push_back(std::move(term));
-		}
-		if (sequence.empty())
-		{
-			return {};
-		}
-		res.push_back(std::move(sequence));
-		return res;
 	}
 
 }
