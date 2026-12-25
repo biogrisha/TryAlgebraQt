@@ -47,6 +47,17 @@ QStringList ApplicationModel::recentFolders() const
 	return recentFolders;
 }
 
+void ApplicationModel::removeRecentFolder(const QString& folder)
+{
+	QSettings settings;
+	QStringList folders = settings.value(SettingKeys::RecentFolders).toStringList();
+	if (folders.removeAll(folder) == 0)
+		return;
+
+	settings.setValue(SettingKeys::RecentFolders, folders);
+	emit recentFoldersChanged();
+}
+
 QModelIndex ApplicationModel::fileSystemRootIndex() const
 {
 	return m_fileSystemRootIndex;
@@ -66,4 +77,5 @@ void ApplicationModel::setCurrentFolder(QString currentFolder)
 	recentFolders.removeAll(m_projectFolder);
 	recentFolders.append(m_projectFolder);
 	settings.setValue(SettingKeys::RecentFolders, recentFolders);
+	emit recentFoldersChanged();
 }

@@ -73,15 +73,16 @@ Rectangle {
                     margins: 12
                 }
 
-                model: UserApplication.applicationModel().recentFolders()
+                model: UserApplication.applicationModel().recentFolders
                 spacing: 2
                 clip: true
 
                 delegate: Rectangle {
+                    id: projectRow
                     required property string modelData
 
                     width: projectList.width
-                    height: 22
+                    height: Math.max(32, removeButton.implicitHeight)
 
                     color: {
                         if (mouseArea.containsMouse)
@@ -96,10 +97,13 @@ Rectangle {
                         anchors {
                             left: parent.left
                             leftMargin: 7
+                            right: removeButton.left
+                            rightMargin: 7
                             verticalCenter: parent.verticalCenter
                         }
 
-                        text: modelData
+                        text: projectRow.modelData
+                        elide: Text.ElideMiddle
                         color: "#222222"
                         font.pixelSize: 16
                     }
@@ -107,13 +111,30 @@ Rectangle {
                     MouseArea {
                         id: mouseArea
 
-                        anchors.fill: parent
+                        anchors {
+                            left: parent.left
+                            right: removeButton.left
+                            top: parent.top
+                            bottom: parent.bottom
+                        }
                         hoverEnabled: true
 
                         onClicked: {
-                            UserApplication.projectSelected(modelData)
+                            UserApplication.projectSelected(projectRow.modelData)
                             root.Window.window.close()
                         }
+                    }
+
+                    Button {
+                        id: removeButton
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("Remove")
+                        Accessible.name: qsTr("Remove %1 from recent projects").arg(projectRow.modelData)
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Remove from recent projects. Files stay on disk.")
+
+                        onClicked: UserApplication.applicationModel().removeRecentFolder(projectRow.modelData)
                     }
                 }
             }

@@ -10,13 +10,16 @@
 class ApplicationModel : public QObject
 {
 	Q_OBJECT
-		QML_ELEMENT
+	QML_ELEMENT
+	Q_PROPERTY(QStringList recentFolders READ recentFolders NOTIFY recentFoldersChanged)
 public:
 	ApplicationModel(QObject* parent = nullptr);
 	void setCurrentFolder(QString currentFolder);
+	QStringList recentFolders() const;
 
 signals:
 	void onNewDoc();
+	void recentFoldersChanged();
 
 public slots:
 	MeListModel* meListModel();
@@ -24,7 +27,7 @@ public slots:
 	TryAlgebraCore::KeyBinding* keyBinding();
 	TryAlgebraCore::Trs::FormulasSystem* formulasSystem();
 	QFileSystemModel* fileSystemModel();
-	QStringList recentFolders() const;
+	void removeRecentFolder(const QString& folder);
 	QModelIndex fileSystemRootIndex() const;
 	QString projectFolder() const;
 private:
