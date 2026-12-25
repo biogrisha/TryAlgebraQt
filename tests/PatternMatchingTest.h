@@ -219,6 +219,46 @@ namespace PatternMatchingTest
 		}
 	}
 
+	MYTEST(DepthFirstPatternMatchingTest)
+	{
+		const TestFramework::TestData tst{ "PatternMatchingTest", "depth-first search returns the matching capture" };
+		PatternMatcher pm;
+		auto pat = Parser(L"target(~x)").parse();
+		PatternMatchingTest::markVariables(pat);
+		auto id = pm.addPat(std::move(pat));
+		auto inst = Parser(L"~x").parse();
+		PatternMatchingTest::markVariables(inst);
+		auto instId = pm.addInst(std::move(inst));
+		auto missing = Parser(L"outer(other(a))").parse();
+		auto nested = Parser(L"outer(target(a))").parse();
+		MY_EQ(matchesLeftRightDepthFirst(missing, pm, id), false);
+		MY_EQ(matchesLeftRightDepthFirst(nested, pm, id), true);
+		MY_EQ(termsToString(pm.instantiate(instId)), L"a");
+	}
+
+	MYTEST(PatternBindingLifetimeTest)
+	{
+		const TestFramework::TestData tst{ "PatternMatchingTest", "bindings persist until clear" };
+		PatternMatcher pm;
+		auto pat = Parser(L"~x,_rest").parse();
+		PatternMatchingTest::markVariables(pat);
+		auto id = pm.addPat(std::move(pat));
+		auto dependent = Parser(L"~a,_rest,~b").parse();
+		PatternMatchingTest::markVariables(dependent);
+		auto dependentId = pm.addPat(std::move(dependent));
+		auto first = Parser(L"a").parse();
+		auto second = Parser(L"b,c,d").parse();
+		auto pair = Parser(L"a,b").parse();
+		MY_EQ(pm.match(id, first), true);
+		MY_EQ(pm.match(id, second), false);
+		MY_EQ(pm.match(id, first), true);
+		MY_EQ(pm.match(dependentId, pair), true);
+		pm.clear();
+		MY_EQ(pm.match(dependentId, pair), false);
+		MY_EQ(pm.match(id, second), true);
+		MY_EQ(pm.match(dependentId, pair), false);
+	}
+
 	MYTEST(PatternMatchingTest)
 	{
 		TestFramework::Cases<ParserCase, TestFramework::CasesBehavior::All> parserCases(
@@ -314,6 +354,54 @@ namespace PatternMatchingTest
 					{{L"~x,middle,~x", {{L"value,middle,value", true}}}},
 					{L"pair(~x,~x)"},
 					{L"pair(value,value)"}
+				},
+				{
+					{"PatternMatchingTest", "failed sibling rolls back only new captures"},
+					{
+						{L"seed(~s)", {{L"seed(start)", true}}},
+						{L"~s,left(~x,k,~z),right(~y)", {
+							{L"start,left(a,b,c),right(d)", false},
+							{L"wrong,left(a,k,c),right(e)", false},
+							{L"start,left(a,k,c),right(e)", true}
+						}}
+					},
+					{L"~s,~x,~y,~z"},
+					{L"start,a,e,c"}
+				},
+				{
+					{"PatternMatchingTest", "nested sibling captures roll back between candidate splits"},
+					{{L"_pre,pair(left(~x,k,~z),right(~y)),_post", {
+						{L"pair(left(a,b,c),right(d)),pair(left(a,k,c),right(e)),pair(left(a,b,c),right(f))", true}
+					}}},
+					{L"~x,~y,~z"},
+					{L"a,e,c"}
+				},
+				{
+					{"PatternMatchingTest", "empty capture remains bound on both borders"},
+					{
+						{L"_x", {{L"", true}}},
+						{L"_x,k,_x", {{L"bad,k", false}, {L"k,bad", false}, {L"k", true}}}
+					},
+					{L"_x"},
+					{L""}
+				},
+				{
+					{"PatternMatchingTest", "empty capture consumes no space inside a block"},
+					{
+						{L"_x", {{L"", true}}},
+						{L"~y,_x,~z", {{L"a,b,c", false}, {L"a,c", true}}}
+					},
+					{L"~y,_x,~z"},
+					{L"a,c"}
+				},
+				{
+					{"PatternMatchingTest", "each occurrence of a bound sequence consumes its full length"},
+					{
+						{L"`x", {{L"a,b", true}}},
+						{L"~y,`x,`x,~z", {{L"c,a,b,b,a,d", false}, {L"c,a,b,a,b,d", true}}}
+					},
+					{L"~y,`x,~z"},
+					{L"c,a,b,d"}
 				},
 				{
 					{"PatternMatchingTest", "multiple patterns"},

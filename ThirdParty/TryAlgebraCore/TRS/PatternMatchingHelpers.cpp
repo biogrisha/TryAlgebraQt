@@ -1,6 +1,7 @@
 #include "PatternMatchingHelpers.h"
 #include <Me/include/MeGlobals.h>
 #include <TRS/MeParserGeneric.h>
+#include <unordered_map>
 #include <unordered_set>
 #include <functional>
 #include <iostream>
@@ -54,6 +55,7 @@ namespace TryAlgebraCore::Trs
 
 	struct Pat
 	{
+		std::vector<VariableMeta*> inputs;
 		std::vector<Level> levels;
 		std::vector<Bundle*> firstLevelBundles;
 		std::vector<std::unique_ptr<TermIntermediate>> pat;
@@ -92,7 +94,11 @@ namespace TryAlgebraCore::Trs
 			{
 				if (term[i]->isVariable)
 				{
-					auto copy = copyTermIntermediate(term[i]->variableMeta->captured);
+					std::vector<std::unique_ptr<TermIntermediate>> copy;
+					if (const auto& captured = term[i]->variableMeta->captured)
+					{
+						copyTermIntermediate(*captured, copy, term[i]->parent);
+					}
 					term.erase(term.begin() + i);
 					term.insert(term.begin() + i
 						, std::make_move_iterator(copy.begin())
@@ -138,7 +144,8 @@ namespace TryAlgebraCore::Trs
 
 		void markCaptured(
 			std::vector<std::unique_ptr<TermIntermediate>>& pat,
-			const std::vector<TermIntermediate*>& capturedVariables)
+			const std::vector<TermIntermediate*>& capturedVariables,
+			std::vector<VariableMeta*>& inputs)
 		{
 			for (auto& tr : pat)
 			{
@@ -146,16 +153,17 @@ namespace TryAlgebraCore::Trs
 				{
 					for (auto vr : capturedVariables)
 					{
-						if (compare(tr.get(), vr))
+						if (tr->variableMeta == vr->variableMeta)
 						{
 							tr->variableMeta->isCaptured = true;
+							inputs.push_back(tr->variableMeta.get());
 							break;
 						}
 					}
 				}
 				else
 				{
-					markCaptured(tr->children, capturedVariables);
+					markCaptured(tr->children, capturedVariables, inputs);
 				}
 			}
 		}
@@ -507,7 +515,7 @@ namespace TryAlgebraCore::Trs
 			{
 				if (p->isVariable)
 				{
-					if (p->variableMeta->captured.empty())
+					if (!p->variableMeta->captured)
 					{
 						switch (p->variableMeta->type)
 						{
@@ -530,7 +538,7 @@ namespace TryAlgebraCore::Trs
 					}
 					else
 					{
-						groundNum += p->variableMeta->captured.size();
+						groundNum += p->variableMeta->captured->size();
 					}
 				}
 				else
@@ -571,11 +579,11 @@ namespace TryAlgebraCore::Trs
 					}
 					else if (pat[patI]->isVariable)
 					{
-						if (!pat[patI]->variableMeta->captured.empty())
+						if (const auto& captured = pat[patI]->variableMeta->captured)
 						{
 							//variable already captured something
 							//compare subj with captured
-							for (auto& cap : pat[patI]->variableMeta->captured)
+							for (auto& cap : *captured)
 							{
 								if (!compare(cap.get(), subj[subjI].get()))
 								{
@@ -627,11 +635,11 @@ namespace TryAlgebraCore::Trs
 					else if (pat[patI]->isVariable)
 					{
 						const auto& captured = pat[patI]->variableMeta->captured;
-						if (!captured.empty())
+						if (captured)
 						{
-							for (int capI = captured.size() - 1; capI >= 0; --capI)
+							for (auto it = captured->rbegin(); it != captured->rend(); ++it)
 							{
-								if (!compare(captured[capI].get(), subj[subjI].get()))
+								if (!compare(it->get(), subj[subjI].get()))
 								{
 									return false;
 								}
@@ -653,12 +661,8 @@ namespace TryAlgebraCore::Trs
 					--subjI;
 				}
 			}
-			if (childBundles.empty())
-			{
-				return true;
-			}
 			Block* block = Bundle::findBlock(childBundles, pat.back()->parent);
-			if (block->minPatCapture > subjEnd - subjStart)
+			if (!block || block->minPatCapture > subjEnd - subjStart)
 			{
 				return false;
 			}
@@ -672,12 +676,23 @@ namespace TryAlgebraCore::Trs
 			DioEquation* eq = &bundle.eq;
 			for (auto* block : bundle.blocks)
 			{
-				eq->rhs = block->subj.size() - (block->pat.size() - block->vars.size());
+				eq->rhs = static_cast<int>(block->subj.size());
+				for (const auto& term : block->pat)
+				{
+					if (!term->isVariable)
+					{
+						--eq->rhs;
+					}
+					else if (const auto& captured = term->variableMeta->captured)
+					{
+						eq->rhs -= static_cast<int>(captured->size());
+					}
+				}
 				eq = eq->next.get();
 			}
 		}
 
-		bool initVariables(Bundle& bundle)
+		bool initVariables(Bundle& bundle, std::vector<VariableMeta*>& bindings)
 		{
 			for (auto& block : bundle.blocks)
 			{
@@ -700,16 +715,17 @@ namespace TryAlgebraCore::Trs
 					}
 					else if (pat[patI]->isVariable)
 					{
-						if (pat[patI]->variableMeta->captured.empty())
+						auto& var = *pat[patI]->variableMeta;
+						if (!var.captured)
 						{
-							int varSize = pat[patI]->variableMeta->captureSizeNondet;
-							pat[patI]->variableMeta->captured =
-								std::span(subj).subspan(subjI, varSize);
+							int varSize = var.captureSizeNondet;
+							bindings.push_back(&var);
+							var.captured = subj.subspan(subjI, varSize);
 							subjI += varSize;
 						}
 						else
 						{
-							auto& captured = pat[patI]->variableMeta->captured;
+							const auto& captured = *var.captured;
 							for (int varI = 0; varI < captured.size(); ++varI)
 							{
 								if (!compare(captured[varI].get(), subj[subjI].get()))
@@ -821,59 +837,51 @@ namespace TryAlgebraCore::Trs
 			return false;
 		}
 
-		bool compare2(std::vector<Bundle*>& childBundles)
+		bool compare2(std::vector<Bundle*>& childBundles, std::vector<VariableMeta*>& bindings)
 		{
-			//bundles subjects collected
+			// A failed candidate must also undo successful siblings and descendants.
+			const auto levelStart = bindings.size();
+			auto rollback = [&](size_t checkpoint)
+			{
+				while (bindings.size() > checkpoint)
+				{
+					bindings.back()->captured.reset();
+					bindings.pop_back();
+				}
+			};
+
 			for (auto* bundle : childBundles)
 			{
-				//form diophantine
+				// Bundles bind atomically. On a repeat match compare1 already
+				// checked all bound terms, so there is no new subject span to solve.
+				if (bundle->eq.initVars.front().var->captured)
+				{
+					continue;
+				}
 				setupDiophantineRhs(*bundle);
-				auto clearVars = [&]()
-					{
-						for (auto* block : bundle->blocks)
-						{
-							for (auto* var : block->vars)
-							{
-								var->variableMeta->captured = {};
-							}
-						}
-					};
+				const auto bundleStart = bindings.size();
 				auto res = solve(0, bundle->eq, bundle->eq.rhs, [&]()
 					{
-
-						clearVars();
-						//found solution of equation
-						//assign subjects to variables and p-terms
-						if (!initVariables(*bundle))
+						rollback(bundleStart);
+						if (!initVariables(*bundle, bindings))
 						{
-							clearVars();
 							return false;
 						}
-						//compare and initialize blocks in bundle
 						for (auto* block : bundle->blocks)
 						{
 							for (auto& t : block->pat)
 							{
-								if (t->isPattern)
+								if (t->isPattern && !compare1(bundle->children, t->children, t->subj->children))
 								{
-									if (!compare1(bundle->children, t->children, t->subj->children))
-									{
-										clearVars();
-										return false;
-									}
+									return false;
 								}
 							}
 						}
-						if (!compare2(bundle->children))
-						{
-							clearVars();
-							return false;
-						}
-						return true;
+						return compare2(bundle->children, bindings);
 					});
 				if (res != DioStatus::solutionFound)
 				{
-					clearVars();
+					rollback(levelStart);
 					return false;
 				}
 			}
@@ -887,7 +895,8 @@ namespace TryAlgebraCore::Trs
 			{
 				return false;
 			}
-			return compare2(childBundles);
+			std::vector<VariableMeta*> bindings;
+			return compare2(childBundles, bindings);
 		}
 	}
 
@@ -905,7 +914,7 @@ namespace TryAlgebraCore::Trs
 		std::vector<TermIntermediate*> oldVariables = m_impl->variables;
 		unifyVariables(p->pat, m_impl->variables);
 		markPatternNodes(p->pat);
-		markCaptured(p->pat, oldVariables);
+		markCaptured(p->pat, oldVariables, p->inputs);
 		p->levels = generateLevels(p->pat);
 		if (!p->levels.empty())
 		{
@@ -927,8 +936,16 @@ namespace TryAlgebraCore::Trs
 
 	bool PatternMatcher::match(Id pat, const std::span<const std::unique_ptr<TermIntermediate>>& subj)
 	{
-		std::vector<TermIntermediate*> emptyVars;
-		return tryMatch(m_impl->patterns[pat]->firstLevelBundles, m_impl->patterns[pat]->pat, subj);
+		auto& pattern = *m_impl->patterns[pat];
+		// The compiled equations exclude variables supplied by earlier patterns.
+		for (const auto* input : pattern.inputs)
+		{
+			if (!input->captured)
+			{
+				return false;
+			}
+		}
+		return tryMatch(pattern.firstLevelBundles, pattern.pat, subj);
 	}
 
 	std::vector<std::unique_ptr<TermIntermediate>> PatternMatcher::instantiate(Id instId) const
@@ -1181,6 +1198,6 @@ namespace TryAlgebraCore::Trs
 			}
 		}
 		auto span = std::span(subj);
-		matcher.match(pat, span);
+		return matcher.match(pat, span);
 	}
 }

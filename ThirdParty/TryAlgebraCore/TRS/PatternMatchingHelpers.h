@@ -1,6 +1,7 @@
 #pragma once
 #include <span>
 #include <memory>
+#include <optional>
 #include <vector>
 #include <string_view>
 #include <string>
@@ -10,7 +11,9 @@ namespace TryAlgebraCore::Trs
 	struct TermIntermediate;
 	struct VariableMeta
 	{
-		std::span<const std::unique_ptr<TermIntermediate>> captured;
+		// An engaged, empty span is a successful ZeroMulti binding.
+		std::optional<std::span<const std::unique_ptr<TermIntermediate>>> captured;
+		// Used only when compiling levels and dependencies between patterns.
 		bool isCaptured = false;
 		int captureSizeNondet = 0;
 		enum class Type
